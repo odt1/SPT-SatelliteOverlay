@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Out-of-game check of the flyout's focus and click-through handling against the installed WebOverlay.
+    Run: dotnet run (project tools/focus-probe, Release), the stand-in game window off screen;
+    add the argument "onscreen" to put it in the bottom-right corner and sample pixels too.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <WebOverlayDir Condition="'$(WebOverlayDir)' == ''">C:\Games\SPT\BepInEx\plugins\Anvil-WebOverlay</WebOverlayDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Anvil-WebOverlay"><HintPath>$(WebOverlayDir)\Anvil-WebOverlay.dll</HintPath></Reference>
+    <None Include="$(WebOverlayDir)\WebView2Loader.dll" Link="WebView2Loader.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\..\Client\Controls\FocusShield.cs" Link="FocusShield.cs" />
+  </ItemGroup>
+</Project>
