@@ -30,6 +30,7 @@ public class Plugin : BaseUnityPlugin
     private Settings settings;
     private SatelliteProxy proxy;
     private Flyout flyout;
+    private Minimap minimap;
 
     private void Awake()
     {
@@ -85,11 +86,18 @@ public class Plugin : BaseUnityPlugin
             );
         // Found on the main thread, which owns the game window; the overlay thread uses the answer later.
         _ = ForegroundProbe.GameWindow;
+        // The panel first, then the HUD: a panel created while a HUD exists starts a second browser (WebOverlay).
         flyout = new Flyout(proxy, settings);
         flyout.Create();
+        minimap = new Minimap(proxy, settings, flyout);
+        minimap.Create();
     }
 
-    private void Update() => flyout?.Update();
+    private void Update()
+    {
+        flyout?.Update();
+        minimap?.Update();
+    }
 
     private void OnApplicationFocus(bool focused) => flyout?.OnApplicationFocus(focused);
 
@@ -97,12 +105,16 @@ public class Plugin : BaseUnityPlugin
 
     private void OnDestroy()
     {
+        minimap?.Dispose();
         flyout?.Dispose();
         proxy?.Dispose();
     }
 
+    // Asked on the proxy's threads; the two only read settings.
     private string PageConfig(string mode) =>
-        mode == "panel" && flyout != null ? flyout.ConfigJson() : "{\"mode\":\"" + mode + "\"}";
+        mode == "panel" && flyout != null ? flyout.ConfigJson()
+        : mode == "mini" && minimap != null ? minimap.ConfigJson()
+        : "{\"mode\":\"" + mode + "\"}";
 
     /// <summary>A file of Web/, embedded in this assembly; null when there is none by that name.</summary>
     private byte[] Asset(string name) =>

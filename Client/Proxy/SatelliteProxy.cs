@@ -480,15 +480,19 @@ internal sealed class SatelliteProxy : IDisposable
                 .Append(".css?v=")
                 .Append(version)
                 .Append("\">");
-        tags.Append("<script src=\"")
-            .Append(AssetRoot)
-            .Append("adapter-")
-            .Append(mode)
-            .Append(".js?v=")
-            .Append(version)
-            .Append("\"></script>");
+        // What both adapters share first (the frame pacing Satellite's loop runs under), then the mode's own.
+        Script(tags, "adapter-common.js");
+        Script(tags, "adapter-" + mode + ".js");
         return page.Substring(0, head) + tags + page.Substring(head);
     }
+
+    private void Script(StringBuilder tags, string name) =>
+        tags.Append("<script src=\"")
+            .Append(AssetRoot)
+            .Append(name)
+            .Append("?v=")
+            .Append(version)
+            .Append("\"></script>");
 
     private async Task ServeAsset(HttpListenerResponse response, string name)
     {

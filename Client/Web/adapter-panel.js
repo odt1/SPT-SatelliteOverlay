@@ -1,63 +1,22 @@
-// SatelliteOverlay: the flyout's adapter, injected by the mod's proxy ahead of Satellite's own scripts.
-// While the flyout has the keyboard the game hears nothing, so the flyout key and Esc are caught here first and
-// handed to the mod. Everything else is Satellite's.
+// SatelliteOverlay: the flyout's adapter, injected by the mod's proxy ahead of Satellite's own scripts, after
+// adapter-common.js. While the flyout has the keyboard the game hears nothing, so the flyout key and Esc are caught
+// here first and handed to the mod. Everything else is Satellite's.
 (() => {
   'use strict';
   const cfg = window.SatelliteOverlay || {};
+  const kit = window.SatelliteOverlayKit;
   let key = cfg.key || { code: 'KeyM', ctrl: false, shift: false, alt: false };
   const ov = window.overlay;
   const send = (what) => { if (ov && ov.send) ov.send('flyout', what); };
 
-  // ---- drawing while parked --------------------------------------------------------------------------------------
-  // Between peeks the flyout stays up with nothing of it on screen, so a peek needs no focus change. Satellite keeps
-  // drawing there, held to a few frames a second: enough that a peek opens on where the player is now, not on a
-  // picture from the last peek that then slides over.
-  const PARKED_GAP_MS = 250;
-  let parked = false;
-  let openFrame = -1e9;
-  let frames = 0, parkedFrames = 0;
-  const raf = window.requestAnimationFrame.bind(window);
-  const caf = window.cancelAnimationFrame.bind(window);
-  const pending = new Map();
-  let nextId = 1;
-  window.requestAnimationFrame = (callback) => {
-    const id = nextId++;
-    const tick = (t) => {
-      if (!pending.has(id)) return;
-      if (parked) {
-        // every callback of an open frame runs; the frames between are skipped
-        if (t !== openFrame && t - openFrame < PARKED_GAP_MS) { pending.set(id, raf(tick)); return; }
-        if (t !== openFrame) { openFrame = t; parkedFrames++; }
-      } else if (t !== openFrame) {
-        openFrame = t;
-        frames++;
-      }
-      pending.delete(id);
-      callback(t);
-    };
-    pending.set(id, raf(tick));
-    return id;
-  };
-  window.cancelAnimationFrame = (id) => {
-    const handle = pending.get(id);
-    if (handle !== undefined) { caf(handle); pending.delete(id); }
-  };
-
+  // Between peeks the flyout stays up with nothing of it on screen, so a peek needs no focus change; Satellite keeps
+  // drawing there a few times a second (adapter-common.js), so a peek opens on where the player is now.
+  if (kit) kit.setParked(true);
   if (ov && ov.on) {
     ov.on('config', (json) => { try { const c = JSON.parse(json); if (c.key) key = c.key; } catch (e) { /* keep the old key */ } });
-    ov.on('state', (state) => { parked = state === 'parked'; });
-  }
-  if (ov && ov.onRequest) {
-    // what the page drew since the last ask, for the mod's log
-    ov.onRequest('stats', () => {
-      const answer = JSON.stringify({ frames, parkedFrames, parked, focused: document.hasFocus(), visibility: document.visibilityState });
-      frames = 0;
-      parkedFrames = 0;
-      return answer;
-    });
+    ov.on('state', (state) => { if (kit) kit.setParked(state === 'parked'); });
   }
 
-  // ---- keys ------------------------------------------------------------------------------------------------------
   const typing = (t) => t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || t.isContentEditable);
   const hidden = (id) => { const el = document.getElementById(id); return !el || el.hidden; };
 
