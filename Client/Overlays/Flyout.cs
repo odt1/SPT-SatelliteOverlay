@@ -217,7 +217,7 @@ internal sealed class Flyout : IDisposable
             if (window != IntPtr.Zero && window != guardedWindow)
             {
                 guardedWindow = window;
-                FocusShield.Guard(window);
+                FocusShield.Guard(window, hud);
             }
 
             FocusShield.Watch();

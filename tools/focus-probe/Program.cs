@@ -3,6 +3,9 @@
 // stolen focus back, and does WS_EX_LAYERED | WS_EX_TRANSPARENT on the WebOverlayWindow let the mouse through while
 // the page keeps drawing? Drives the installed Anvil-WebOverlay.dll in a .NET host, with a stand-in game window set as
 // WebOverlay's GameWindow and clicks posted to the HUD. Results of 2026-11-30 are in docs/PLAN.md ("0.4.1").
+// Modes: none (off screen), onscreen (pixels too), guardfirst, realclick (real clicks, 0.4.2) and cursor (the cursor
+// shown over an image cursor, 0.4.3). realclick and cursor move the real mouse for a moment and put it back. Run them
+// with WEBVIEW2_USER_DATA_FOLDER set to a scratch folder while the game is up, so the probe gets a browser of its own.
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -23,7 +26,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        bool onScreen = args.Length > 0 && (args[0] == "onscreen" || args[0] == "realclick");
+        bool onScreen = args.Length > 0 && (args[0] == "onscreen" || args[0] == "realclick" || args[0] == "cursor");
         Type host = typeof(WebOverlays).Assembly.GetType("WebOverlay.OverlayHost");
         host.GetField("LogInfo", BindingFlags.NonPublic | BindingFlags.Static)
             .SetValue(null, (Action<string>)(l => Console.WriteLine("[wo] " + l)));
@@ -51,9 +54,11 @@ internal static class Program
         hud.Ready += () => ready = true;
         hud.Failed += () => failed = true;
         hud.MessageReceived += m => { lock (pageLog) pageLog.Add(m); };
+        // The div has Satellite's own hand as its cursor, as Satellite's page has its own cursors (cursor mode).
+        string hand = Convert.ToBase64String(System.IO.File.ReadAllBytes(@"C:\Projects\SPT\ref\satellite\web\cursors\hand.png"));
         hud.LoadHtml("<!doctype html><html><body style='margin:0;background:rgba(0,0,0,0.5)'>"
             + "<input id=f style='position:absolute;left:20px;top:20px;width:200px;height:30px'>"
-            + "<div id=d style='position:absolute;left:20px;top:100px;width:200px;height:100px;background:#335'></div>"
+            + "<div id=d style='position:absolute;left:20px;top:100px;width:200px;height:100px;background:#335;cursor:url(data:image/png;base64," + hand + ") 7 6, pointer'></div>"
             + "<script>const s=m=>window.chrome.webview.postMessage(m);"
             + "window.addEventListener('focus',()=>s('window focus'));window.addEventListener('blur',()=>s('window blur'));"
             + "document.addEventListener('focusin',e=>s('focusin '+e.target.id));"
@@ -81,12 +86,14 @@ internal static class Program
 
         if (args.Length > 0 && args[0] == "realclick")
             return RealClick(hud, game);
+        if (args.Length > 0 && args[0] == "cursor")
+            return CursorCheck(hud, game);
 
         if (args.Length > 0 && args[0] == "guardfirst")
         {
             // The game's order: guarded before the page ever had the focus.
             SatelliteOverlay.Client.Controls.ForegroundProbe.GameWindow = game;
-            SatelliteOverlay.Client.Controls.FocusShield.Guard(hudWindow);
+            SatelliteOverlay.Client.Controls.FocusShield.Guard(hudWindow, hud);
             for (int i = 0; i < 3; i++)
             {
                 if (i == 1)
@@ -150,7 +157,7 @@ internal static class Program
         Click(hudWindow, 60, 35);
         Pump(1500);
         State("after a click before the guard (stolen again)");
-        SatelliteOverlay.Client.Controls.FocusShield.Guard(hudWindow);
+        SatelliteOverlay.Client.Controls.FocusShield.Guard(hudWindow, hud);
         SatelliteOverlay.Client.Controls.FocusShield.Watch();
         Pump(300);
         State("after Guard + Watch");
@@ -227,7 +234,7 @@ internal static class Program
         UnhookWindowsHookEx(old);
 
         SatelliteOverlay.Client.Controls.ForegroundProbe.GameWindow = game;
-        SatelliteOverlay.Client.Controls.FocusShield.Guard(hudWindow);
+        SatelliteOverlay.Client.Controls.FocusShield.Guard(hudWindow, hud);
         IntPtr ma = SendMessageW(hudWindow, 0x0021, game, new IntPtr(0x02010001));
         Console.WriteLine("WM_MOUSEACTIVATE answer now " + ma);
         SatelliteOverlay.Client.Controls.FocusShield.TakeReport();
@@ -246,11 +253,124 @@ internal static class Program
         return 0;
     }
 
+    // Which cursor Windows shows over a page element with an image cursor (Satellite's hand): never focused, focused by
+    // an unguarded click (0.4.0), and with the mod's FocusShield. Moves the real cursor for a moment and puts it back.
+    private static int CursorCheck(IWebOverlay hud, IntPtr game)
+    {
+        SetWindowPos(game, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+        SetWindowPos(hudWindow, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+        Pump(500);
+        GetWindowRect(hudWindow, out RECT hr);
+        int x = hr.l + 120, y = hr.t + 150;
+        if (GetAncestor(WindowFromPoint(new POINT { x = x, y = y }), 2) != hudWindow)
+        {
+            Console.WriteLine("not hovering: the HUD is not under the point");
+            return 2;
+        }
+
+        object window = hud.GetType().GetField("window", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(hud);
+        FieldInfo controllerField = window?.GetType().GetField("compositionController", BindingFlags.NonPublic | BindingFlags.Instance);
+        FieldInfo currentField = window?.GetType().GetField("currentCursor", BindingFlags.NonPublic | BindingFlags.Instance);
+        Console.WriteLine("reflection: window " + (window != null) + ", compositionController " + (controllerField != null) + ", currentCursor " + (currentField != null));
+        void Hover(string when) { HoverAt(when + ", image cursor", x, y); HoverAt(when + ", text field", hr.l + 60, hr.t + 35); HoverAt(when + ", page background", hr.l + 400, hr.t + 300); }
+        void HoverAt(string when, int x, int y)
+        {
+            GetCursorPos(out POINT before);
+            SetCursorPos(x, y);
+            Pump(400);
+            SetCursorPos(x + 2, y + 1);
+            Pump(400);
+            GetCursorPos(out POINT at);
+            if (at.x != x + 2 || at.y != y + 1)
+                Console.WriteLine("  (the cursor is at " + at.x + "," + at.y + ", not on the HUD: this reading is not of the page)");
+            var info = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
+            GetCursorInfo(ref info);
+            IntPtr controller = (IntPtr)controllerField.GetValue(window);
+            string page = "";
+            if (controller != IntPtr.Zero)
+            {
+                IntPtr vtable = Marshal.ReadIntPtr(controller);
+                var getCursor = Marshal.GetDelegateForFunctionPointer<GetPtr>(Marshal.ReadIntPtr(vtable, 7 * IntPtr.Size));
+                var getId = Marshal.GetDelegateForFunctionPointer<GetUInt>(Marshal.ReadIntPtr(vtable, 8 * IntPtr.Size));
+                int hrCursor = getCursor(controller, out IntPtr pageCursor);
+                int hrId = getId(controller, out uint id);
+                page = "; WebView2 says: cursor 0x" + pageCursor.ToString("x") + " (hr 0x" + hrCursor.ToString("x") + "), system id " + id + " (hr 0x" + hrId.ToString("x") + ")"
+                    + "; WebOverlay applies 0x" + ((IntPtr)currentField.GetValue(window)).ToString("x");
+            }
+            Console.WriteLine("[" + when + "] shown 0x" + info.hCursor.ToString("x") + " = " + CursorName(info.hCursor) + page);
+            SetCursorPos(before.x, before.y);
+            Pump(100);
+        }
+
+        Hover("never focused");
+        RealClickAt(x, y);
+        Pump(800);
+        State("after an unguarded click (0.4.0)");
+        Hover("focused by the click (0.4.0)");
+        SetActiveWindow(game);
+        SetFocus(game);
+        Pump(300);
+        Hover("focus given back to the game");
+
+        SatelliteOverlay.Client.Controls.ForegroundProbe.GameWindow = game;
+        SatelliteOverlay.Client.Controls.FocusShield.Guard(hudWindow, hud);
+        RealClickAt(x, y);
+        Pump(800);
+        SatelliteOverlay.Client.Controls.FocusShield.Watch();
+        State("after a guarded click");
+        Hover("FocusShield");
+        Console.WriteLine("  report: " + SatelliteOverlay.Client.Controls.FocusShield.TakeReport());
+        DumpPage();
+
+        SatelliteOverlay.Client.Controls.FocusShield.Remove();
+        hud.Dispose();
+        Pump(500);
+        DestroyWindow(game);
+        return 0;
+    }
+
+    private static string CursorName(IntPtr c)
+    {
+        foreach (var (id, name) in new[] { (32512, "Windows arrow"), (32649, "Windows hand"), (32513, "Windows I-beam") })
+            if (c == LoadCursorW(IntPtr.Zero, new IntPtr(id)))
+                return name;
+        if (c == IntPtr.Zero)
+            return "none";
+        string shape = "";
+        if (GetIconInfo(c, out ICONINFO ii))
+        {
+            GetObjectW(ii.color != IntPtr.Zero ? ii.color : ii.mask, Marshal.SizeOf<BITMAP>(), out BITMAP bm);
+            shape = ", " + bm.width + "x" + bm.height + " hotspot " + ii.x + "," + ii.y;
+        }
+        return "not a stock cursor (the page's own" + shape + ")";
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct ICONINFO { public bool icon; public int x, y; public IntPtr mask, color; }
+    [StructLayout(LayoutKind.Sequential)] private struct BITMAP { public int type, width, height, widthBytes; public ushort planes, bitsPixel; public IntPtr bits; }
+    [DllImport("user32.dll")] private static extern bool GetIconInfo(IntPtr icon, out ICONINFO info);
+    [DllImport("gdi32.dll")] private static extern int GetObjectW(IntPtr h, int size, out BITMAP bm);
+
+    private delegate int GetPtr(IntPtr self, out IntPtr value);
+    private delegate int GetUInt(IntPtr self, out uint value);
+    [StructLayout(LayoutKind.Sequential)] private struct CURSORINFO { public int cbSize; public uint flags; public IntPtr hCursor; public POINT pt; }
+    [DllImport("user32.dll")] private static extern bool GetCursorInfo(ref CURSORINFO info);
+    [DllImport("user32.dll")] private static extern IntPtr LoadCursorW(IntPtr instance, IntPtr name);
+
+    // Clicks only when the real cursor got to the point and the HUD is under it: a point off screen leaves the cursor at
+    // the screen's edge, over whatever else is there.
     private static void RealClickAt(int x, int y)
     {
         GetCursorPos(out POINT before);
         SetCursorPos(x, y);
         Pump(60);
+        GetCursorPos(out POINT at);
+        if (at.x != x || at.y != y || GetAncestor(WindowFromPoint(at), 2) != hudWindow)
+        {
+            Console.WriteLine("not clicking: the cursor is at " + at.x + "," + at.y + ", not on the HUD at " + x + "," + y);
+            SetCursorPos(before.x, before.y);
+            return;
+        }
+
         var inputs = new INPUT[2];
         inputs[0].type = 0; inputs[0].mi.dwFlags = 0x0002; // LEFTDOWN
         inputs[1].type = 0; inputs[1].mi.dwFlags = 0x0004; // LEFTUP

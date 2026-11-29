@@ -2,7 +2,8 @@
   <!--
     Out-of-game check of the flyout's focus and click-through handling against the installed WebOverlay.
     Run: dotnet run (project tools/focus-probe, Release), the stand-in game window off screen;
-    add the argument "onscreen" to put it in the bottom-right corner and sample pixels too.
+    add the argument "onscreen" to put it in the bottom-right corner and sample pixels too; Program.cs lists the
+    other modes.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
