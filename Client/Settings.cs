@@ -217,6 +217,12 @@ internal sealed class Settings
             false,
             "F12 in the flyout, while it has the keyboard, opens the browser's developer tools. Takes effect at the next game start."
         );
+        MeasureCost = config.Bind(
+            Advanced,
+            "Measure the minimap's cost",
+            false,
+            "Turn on in a raid, close this window and stand still, looking at one spot, for about three minutes. The minimap goes through hidden, parked, and live at 15, 30 and 60 fps and uncapped, and the game's frame times in each go to the BepInEx log. Switches itself off when done; opening the flyout, the inventory or this window stops it."
+        );
     }
 
     internal ConfigEntry<bool> ShowMinimap { get; }
@@ -268,4 +274,6 @@ internal sealed class Settings
     internal ConfigEntry<bool> LogInput { get; }
 
     internal ConfigEntry<bool> DevTools { get; }
+
+    internal ConfigEntry<bool> MeasureCost { get; }
 }

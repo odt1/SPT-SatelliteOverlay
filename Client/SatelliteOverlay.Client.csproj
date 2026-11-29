@@ -19,4 +19,9 @@
     <!-- Pages and scripts the local proxy serves under /ov/, read from the assembly. -->
     <EmbeddedResource Include="Web\*" LogicalName="Web/%(Filename)%(Extension)" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shipped next to the dll: the MIT notices of the code adapted from other mods must travel with it. -->
+    <None Include="..\README.md;..\LICENSE;..\THIRD-PARTY.md" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
 </Project>

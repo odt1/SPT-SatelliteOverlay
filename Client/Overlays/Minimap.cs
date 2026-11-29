@@ -24,6 +24,14 @@ internal sealed class Minimap : IDisposable
 {
     private const string Title = "Satellite minimap";
 
+    /// <summary>How the cost measurement shows the minimap, whatever its settings say.</summary>
+    internal enum Test
+    {
+        Hidden,
+        Parked,
+        Live,
+    }
+
     // Each press of a zoom key shows this much less or more of the map.
     private const double ZoomStep = 1.25;
 
@@ -41,6 +49,10 @@ internal sealed class Minimap : IDisposable
     // The zoom keys' zoom, on top of the span settings: steps out (in when below 0), and when the last press was.
     private int zoomSteps;
     private float zoomedAt;
+
+    // Set by the cost measurement (CostMeter); testHidden: it hid the HUD, which still counts as shown for the raid.
+    private Test? test;
+    private bool testHidden;
     private string adapterNote;
 
     internal Minimap(SatelliteProxy proxy, Settings settings, Flyout flyout)
@@ -152,12 +164,43 @@ internal sealed class Minimap : IDisposable
             PostOptions.Retain
         );
 
-    private void PostFps() =>
-        hud?.Post(
-            "fps",
-            settings.FrameCap.Value.ToString(CultureInfo.InvariantCulture),
-            PostOptions.Retain
-        );
+    private void PostFps() => PostFps(settings.FrameCap.Value);
+
+    private void PostFps(int fps) =>
+        hud?.Post("fps", fps.ToString(CultureInfo.InvariantCulture), PostOptions.Retain);
+
+    /// <summary>
+    /// The cost measurement takes the minimap over (a mode and a frame rate cap), or hands it back (null). While it
+    /// has it, the settings and keys don't show or hide it.
+    /// </summary>
+    internal void SetTest(Test? mode, int fps)
+    {
+        if (hud == null || (mode == null && test == null))
+            return;
+        test = mode;
+        if (mode == Test.Hidden)
+        {
+            if (!testHidden)
+            {
+                testHidden = true;
+                hud.Hide();
+            }
+        }
+        else
+        {
+            if (testHidden)
+            {
+                testHidden = false;
+                if (shownForRaid)
+                    hud.Show();
+            }
+
+            if (mode != null)
+                SetLive(mode == Test.Live);
+        }
+
+        PostFps(mode == null ? settings.FrameCap.Value : fps);
+    }
 
     /// <summary>Call once per frame, after the flyout's Update.</summary>
     internal void Update()
@@ -188,6 +231,9 @@ internal sealed class Minimap : IDisposable
             hud.Show();
             Plugin.Log.LogInfo("minimap shown for the raid");
         }
+
+        if (test != null)
+            return;
 
         // The game's keys only while the game has the keyboard: typing in the flyout is not a command.
         bool gameFront = ForegroundProbe.GameInFront;

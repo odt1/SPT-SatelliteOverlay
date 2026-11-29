@@ -2,9 +2,9 @@ using System;
 using System.Collections.Concurrent;
 using System.IO;
 using BepInEx;
-using BepInEx.Bootstrap;
 using BepInEx.Logging;
 using SatelliteOverlay.Client.Controls;
+using SatelliteOverlay.Client.Game;
 using SatelliteOverlay.Client.Overlays;
 using SatelliteOverlay.Client.Proxy;
 using SPT.Common.Http;
@@ -13,8 +13,8 @@ using SPT.Reflection.Patching;
 namespace SatelliteOverlay.Client;
 
 /// <summary>
-/// Satellite's live map in the game, through WebOverlay. Phase 0: the local proxy and the flyout, to settle whether a
-/// peek can be the full page (design A of docs/PLAN.md).
+/// Satellite's live map in the game, through WebOverlay: a minimap in a corner of the screen and the full page as a
+/// flyout on a key. Both load Satellite through a local proxy that adds this mod's adapters to its page.
 /// </summary>
 [BepInPlugin(ModInfo.Guid, ModInfo.Name, ModInfo.Version)]
 [BepInDependency("com.SPT.core", "4.1.0")]
@@ -31,6 +31,7 @@ public class Plugin : BaseUnityPlugin
     private SatelliteProxy proxy;
     private Flyout flyout;
     private Minimap minimap;
+    private CostMeter meter;
 
     private void Awake()
     {
@@ -79,11 +80,7 @@ public class Plugin : BaseUnityPlugin
     {
         if (proxy == null)
             return;
-        if (Chainloader.PluginInfos.ContainsKey("com.mpstark.dynamicmaps"))
-            Log.LogWarning(
-                "DynamicMaps is installed. Its minimap and its map key (M by default) overlap with this mod's; turn them off in its"
-                    + " settings, or remove it."
-            );
+        Coexistence.Check(settings);
         // Found on the main thread, which owns the game window; the overlay thread uses the answer later.
         _ = ForegroundProbe.GameWindow;
         // The panel first, then the HUD: a panel created while a HUD exists starts a second browser (WebOverlay).
@@ -91,11 +88,13 @@ public class Plugin : BaseUnityPlugin
         flyout.Create();
         minimap = new Minimap(proxy, settings, flyout);
         minimap.Create();
+        meter = new CostMeter(settings, minimap, flyout);
     }
 
     private void Update()
     {
         flyout?.Update();
+        meter?.Update();
         minimap?.Update();
     }
 
