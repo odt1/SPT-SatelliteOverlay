@@ -53,9 +53,10 @@ internal sealed class Flyout : IDisposable
     private bool adapterAlive;
     private string adapterNote;
 
-    // Shown (by WebOverlay) for this raid, and whether its shape is the whole window.
+    // Shown (by WebOverlay) for this raid, and whether its shape is the whole window; null until a shape was set.
+    // (0.2.0 started at false, so priming's SetLive(false) did nothing and the panel came up whole.)
     private bool primed;
-    private bool live;
+    private bool? live;
     private float visibleSince = -1f;
 
     // The key that closed the flyout is still down: it isn't a new press until it has been let go.
@@ -260,6 +261,8 @@ internal sealed class Flyout : IDisposable
     private void Prime(bool liveNow, string why)
     {
         primed = true;
+        // Always set before the Show, whatever was set last: the window must come up with the shape asked for.
+        live = null;
         SetLive(liveNow);
         showWantsGame = true;
         refocusDone = false;
@@ -513,7 +516,7 @@ internal sealed class Flyout : IDisposable
         Plugin.Log.LogWarning($"flyout failed: {failed.Failure}: {failed.FailureMessage}");
         mode = Mode.Hidden;
         primed = false;
-        live = false;
+        live = null;
         GameInputBlocker.Blocked = false;
         if (ReferenceEquals(panel, failed))
             panel = null;
