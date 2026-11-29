@@ -80,6 +80,10 @@ internal sealed class Flyout : IDisposable
     // The page has a text field focused: the flyout key types there instead of closing (adapter-panel.js).
     private bool pageTyping;
 
+    // Mouse presses the page saw while in use, for the log line when it closes.
+    private int pagePresses;
+    private float interactedAt;
+
     private string adapterNote;
     private bool devToolsOpened;
     private int peekNumber;
@@ -314,6 +318,9 @@ internal sealed class Flyout : IDisposable
     {
         mode = Mode.Interactive;
         pageTyping = false;
+        pagePresses = 0;
+        interactedAt = Time.unscaledTime;
+        FocusShield.TakeReport();
         SetLive(true);
         clickThrough.Want(false);
         CursorRequest.Want(true);
@@ -340,7 +347,18 @@ internal sealed class Flyout : IDisposable
         pageTyping = false;
         SetLive(false);
         FocusShield.Watch();
-        Plugin.Log.LogInfo($"flyout closed from {was} ({why})");
+        if (was == Mode.Interactive)
+        {
+            string shield = FocusShield.TakeReport();
+            Plugin.Log.LogInfo(
+                FormattableString.Invariant(
+                    $"flyout closed from {was} ({why}) after {Time.unscaledTime - interactedAt:0.0} s; the page saw {pagePresses} mouse presses"
+                )
+                    + (shield == null ? "" : "; " + shield)
+            );
+        }
+        else
+            Plugin.Log.LogInfo($"flyout closed from {was} ({why})");
     }
 
     /// <summary>The raid is over: the HUD is hidden for real, and shown again in the next raid.</summary>
@@ -448,7 +466,9 @@ internal sealed class Flyout : IDisposable
             return;
         }
 
-        if (payload == "typing")
+        if (payload == "press")
+            pagePresses++;
+        else if (payload == "typing")
             pageTyping = true;
         else if (payload == "not typing")
             pageTyping = false;

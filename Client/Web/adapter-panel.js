@@ -35,6 +35,8 @@
     send(now ? 'typing' : 'not typing');
   };
   document.addEventListener('focusin', updateTyping, true);
+  // counted by the mod for its log: whether clicks reach the page at all
+  window.addEventListener('pointerdown', () => { if (!kit || !kit.parked) send('press'); }, true);
   // during focusout the field is still the active element
   document.addEventListener('focusout', () => setTimeout(updateTyping, 0), true);
 

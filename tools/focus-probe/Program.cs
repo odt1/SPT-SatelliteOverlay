@@ -23,7 +23,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        bool onScreen = args.Length > 0 && args[0] == "onscreen";
+        bool onScreen = args.Length > 0 && (args[0] == "onscreen" || args[0] == "realclick");
         Type host = typeof(WebOverlays).Assembly.GetType("WebOverlay.OverlayHost");
         host.GetField("LogInfo", BindingFlags.NonPublic | BindingFlags.Static)
             .SetValue(null, (Action<string>)(l => Console.WriteLine("[wo] " + l)));
@@ -78,6 +78,59 @@ internal static class Program
         }
         State("hud shown");
         Console.WriteLine("attached? WebOverlay thread sees: " + Gui(woTid));
+
+        if (args.Length > 0 && args[0] == "realclick")
+            return RealClick(hud, game);
+
+        if (args.Length > 0 && args[0] == "guardfirst")
+        {
+            // The game's order: guarded before the page ever had the focus.
+            SatelliteOverlay.Client.Controls.ForegroundProbe.GameWindow = game;
+            SatelliteOverlay.Client.Controls.FocusShield.Guard(hudWindow);
+            for (int i = 0; i < 3; i++)
+            {
+                if (i == 1)
+                {
+                    // as the mod does: a peek (layered + transparent), then in use (transparent off, layer kept)
+                    long style = GetWindowLongPtrW(hudWindow, -20).ToInt64();
+                    SetWindowLongPtrW(hudWindow, -20, new IntPtr(style | 0x00080000 | 0x20));
+                    SetLayeredWindowAttributes(hudWindow, 0, 255, 2);
+                    Pump(300);
+                    SetWindowLongPtrW(hudWindow, -20, new IntPtr((style | 0x00080000) & ~0x20L));
+                    Pump(300);
+                    Console.WriteLine("now layered, ex 0x" + GetWindowLongPtrW(hudWindow, -20).ToString("x"));
+                }
+                if (i == 2)
+                {
+                    hud.SetShape(new[] { new OverlayRegion(10, 10, 300, 250) });
+                    Pump(300);
+                    Console.WriteLine("now shaped too");
+                    GetWindowRect(hudWindow, out RECT wr);
+                    Console.WriteLine("hit inside the shape (layered, shaped): " + Describe(GetAncestor(WindowFromPoint(new POINT { x = wr.l + 100, y = wr.t + 100 }), 2), game)
+                        + "; outside it: " + Describe(GetAncestor(WindowFromPoint(new POINT { x = wr.l + 400, y = wr.t + 350 }), 2), game));
+                    long st = GetWindowLongPtrW(hudWindow, -20).ToInt64();
+                    SetWindowLongPtrW(hudWindow, -20, new IntPtr(st | 0x20));
+                    Pump(200);
+                    Console.WriteLine("hit inside the shape (layered, shaped, transparent): " + Describe(GetAncestor(WindowFromPoint(new POINT { x = wr.l + 100, y = wr.t + 100 }), 2), game));
+                    SetWindowLongPtrW(hudWindow, -20, new IntPtr(st & ~0x20L));
+                    Pump(200);
+                    Console.WriteLine("hit inside the shape (back to in use): " + Describe(GetAncestor(WindowFromPoint(new POINT { x = wr.l + 100, y = wr.t + 100 }), 2), game));
+                }
+                Click(hudWindow, 100, 150);
+                Pump(800);
+                Click(hudWindow, 60, 35);
+                Pump(800);
+                SatelliteOverlay.Client.Controls.FocusShield.Watch();
+                State("guarded from the start, round " + (i + 1));
+                DumpPage();
+            }
+
+            SatelliteOverlay.Client.Controls.FocusShield.Remove();
+            hud.Dispose();
+            Pump(500);
+            DestroyWindow(game);
+            return 0;
+        }
 
         // 1. Click into the input, no hook.
         Click(hudWindow, 60, 35);
@@ -146,13 +199,83 @@ internal static class Program
         return "#" + (c & 0xFF).ToString("x2") + ((c >> 8) & 0xFF).ToString("x2") + ((c >> 16) & 0xFF).ToString("x2") + " at " + x + "," + y;
     }
 
+    // Real clicks (SendInput) on the HUD, guarded as 0.4.1 was (every activation refused) and as 0.4.2 is (the mod's
+    // FocusShield). Moves the real cursor for a moment and puts it back; clicks only when the HUD is under the point.
+    private static int RealClick(IWebOverlay hud, IntPtr game)
+    {
+        SetWindowPos(game, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /* NOSIZE NOMOVE NOACTIVATE */);
+        SetWindowPos(hudWindow, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+        Pump(500);
+        GetWindowRect(hudWindow, out RECT hr);
+        int x = hr.l + 120, y = hr.t + 150;
+        IntPtr under = GetAncestor(WindowFromPoint(new POINT { x = x, y = y }), 2);
+        Console.WriteLine("under the click point: " + Describe(under, game));
+        if (under != hudWindow)
+        {
+            Console.WriteLine("not clicking: the HUD is not under the point");
+            return 2;
+        }
+
+        uint woTid = GetWindowThreadProcessId(hudWindow, out _);
+        cbtProc = Cbt;
+        IntPtr old = SetWindowsHookExW(5, cbtProc, IntPtr.Zero, woTid);
+        RealClickAt(x, y);
+        Pump(1500);
+        State("real click, every activation refused (0.4.1)");
+        Console.WriteLine("  vetoed " + vetoed);
+        DumpPage();
+        UnhookWindowsHookEx(old);
+
+        SatelliteOverlay.Client.Controls.ForegroundProbe.GameWindow = game;
+        SatelliteOverlay.Client.Controls.FocusShield.Guard(hudWindow);
+        IntPtr ma = SendMessageW(hudWindow, 0x0021, game, new IntPtr(0x02010001));
+        Console.WriteLine("WM_MOUSEACTIVATE answer now " + ma);
+        SatelliteOverlay.Client.Controls.FocusShield.TakeReport();
+        if (GetAncestor(WindowFromPoint(new POINT { x = x, y = y }), 2) == hudWindow)
+            RealClickAt(x, y);
+        Pump(1500);
+        SatelliteOverlay.Client.Controls.FocusShield.Watch();
+        State("real click, FocusShield (0.4.2)");
+        Console.WriteLine("  report: " + SatelliteOverlay.Client.Controls.FocusShield.TakeReport());
+        DumpPage();
+
+        SatelliteOverlay.Client.Controls.FocusShield.Remove();
+        hud.Dispose();
+        Pump(500);
+        DestroyWindow(game);
+        return 0;
+    }
+
+    private static void RealClickAt(int x, int y)
+    {
+        GetCursorPos(out POINT before);
+        SetCursorPos(x, y);
+        Pump(60);
+        var inputs = new INPUT[2];
+        inputs[0].type = 0; inputs[0].mi.dwFlags = 0x0002; // LEFTDOWN
+        inputs[1].type = 0; inputs[1].mi.dwFlags = 0x0004; // LEFTUP
+        SendInput(1, new[] { inputs[0] }, Marshal.SizeOf<INPUT>());
+        Pump(80);
+        SendInput(1, new[] { inputs[1] }, Marshal.SizeOf<INPUT>());
+        Pump(60);
+        SetCursorPos(before.x, before.y);
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr dwExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)] private struct INPUT { public uint type; public MOUSEINPUT mi; }
+    [DllImport("user32.dll")] private static extern uint SendInput(uint n, INPUT[] inputs, int size);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+
     private static IntPtr Cbt(int code, IntPtr wParam, IntPtr lParam)
     {
         if ((code == 9 /* HCBT_SETFOCUS */ || code == 5 /* HCBT_ACTIVATE */) && wParam != IntPtr.Zero
             && (wParam == hudWindow || GetAncestor(wParam, 2) == hudWindow))
         {
             Interlocked.Increment(ref vetoed);
-            Console.WriteLine("  [cbt] vetoed " + (code == 9 ? "SETFOCUS" : "ACTIVATE") + " to 0x" + wParam.ToString("x") + " " + ClassOf(wParam));
+            Console.WriteLine("  [cbt] vetoed " + (code == 9 ? "SETFOCUS" : "ACTIVATE fMouse=" + Marshal.ReadInt32(lParam)) + " to 0x" + wParam.ToString("x") + " " + ClassOf(wParam));
             return new IntPtr(1);
         }
         return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);

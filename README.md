@@ -6,7 +6,7 @@ No alt-tab. No device to find and carry. Native sharpness. *Just the map.*
 
 ---
 
-## SatelliteOverlay 0.4.1 · Built for SPT 4.1.6 · Client mod
+## SatelliteOverlay 0.4.2 · Built for SPT 4.1.6 · Client mod
 
 **The short version:**
 - **Minimap**: Satellite's map in a corner of the screen. It follows you, stays north-up, and zooms itself between indoors and outdoors. Square or circle, any size, any corner.
@@ -71,7 +71,7 @@ Every key can be changed in F12. The flyout key can be a mouse button too (middl
 - **Off the game's main thread**: the overlays are drawn by WebOverlay's own browser in its own processes. Your GPU draws them alongside the game, though, so in a GPU-bound game they cost frames.
 - **The minimap is capped at 30 fps** by default, which is plenty for a map. While it's hidden in the inventory or under the flyout it ticks over at 4 fps, so it's current the moment it's back.
 - **Measured** (Ryzen 7 9800X3D, RTX 4080 SUPER, 2560×1440, Customs at ~180 fps and fully GPU-bound, standing still): **no frame time cost the measurement could see**, at any cap (within ±0.1 ms). It takes about **1 % of the GPU** in the browser and **2 %** in Windows' compositor while it's shown. Moving costs more, since the map then pans and redraws every frame up to the cap.
-- **The flyout keeps the keyboard with the game**: up to 0.3, using it handed the keyboard to the flyout and back, and the game hitched for about 100 ms each way. Since 0.4 it never does; peeks never did. (0.4.0 got this wrong: a click in the flyout could still take the keyboard and leave you with no controls, and peeks took the mouse. Fixed in 0.4.1.)
+- **The flyout keeps the keyboard with the game**: up to 0.3, using it handed the keyboard to the flyout and back, and the game hitched for about 100 ms each way. Since 0.4 it never does; peeks never did. Measured with ModProfiler: six uses and four peeks in 30 seconds, and not one frame over 30 ms came from the flyout. (0.4.0 got this wrong: a click in the flyout could take the keyboard and leave you with no controls, and peeks took the mouse; 0.4.1 fixed that but dropped every click in the flyout; 0.4.2 takes them.)
 - **Out of the raid: zero.** Both overlays are hidden for real and draw nothing.
 - **Satellite's own side**: with the map watched all raid, Satellite's reports cost the game about 0.1 ms each. Satellite says so in the log when that ever gets slow.
 - **Measure it yourself**: in a raid, switch on **Advanced → Measure the cost of the minimap**, close F12 and stand still for about three minutes. The minimap goes through hidden, parked and live at several caps, and `BepInEx/LogOutput.log` gets the frame time of each, with a summary line at the end.
