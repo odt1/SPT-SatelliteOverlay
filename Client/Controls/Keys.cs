@@ -117,19 +117,31 @@ internal static class Keys
             ? (GetAsyncKeyState(key.Vk) & 0x8000) != 0
             : UnityEngine.Input.GetKey(unity);
 
-    /// <summary>The shortcut's main key and all its modifiers are down.</summary>
-    internal static bool Held(KeyboardShortcut shortcut)
+    /// <summary>
+    /// The shortcut's main key and all its modifiers are down, and, for a new press, Alt is not unless the shortcut
+    /// names it.
+    /// </summary>
+    /// <remarks>
+    /// Alt + the key is usually someone else's shortcut (Satellite's own "Open the map" is Alt+M). A press already
+    /// going on keeps counting when Alt comes down (free look during a peek). Shift and Ctrl held on top never count
+    /// against it: the player may be sprinting or walking slowly while peeking.
+    /// </remarks>
+    internal static bool Held(KeyboardShortcut shortcut, bool alreadyHeld = false)
     {
         if (shortcut.MainKey == KeyCode.None || !Held(shortcut.MainKey))
             return false;
+        bool altNamed = false;
         foreach (KeyCode modifier in shortcut.Modifiers)
         {
             if (!Held(modifier))
                 return false;
+            altNamed |= modifier == KeyCode.LeftAlt || modifier == KeyCode.RightAlt;
         }
 
-        return true;
+        return alreadyHeld || altNamed || (GetAsyncKeyState(VK_MENU) & 0x8000) == 0;
     }
+
+    private const int VK_MENU = 0x12;
 
     /// <summary>The shortcut as the page's adapter matches it: KeyboardEvent.code plus modifier flags.</summary>
     internal static string PageJson(KeyboardShortcut shortcut)

@@ -141,7 +141,7 @@ internal sealed class Flyout : IDisposable
         float now = Time.unscaledTime;
         KeyboardShortcut key = settings.FlyoutKey.Value;
         // Another program in front: whatever the keys do there is not meant for the game.
-        bool held = ForegroundProbe.OursInFront && Keys.Held(key);
+        bool held = ForegroundProbe.OursInFront && Keys.Held(key, keyWasHeld);
         bool pressed = held && !keyWasHeld;
         bool released = !held && keyWasHeld;
         keyWasHeld = held;
