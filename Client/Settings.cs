@@ -88,7 +88,7 @@ internal sealed class Settings
             "Metres across outdoors",
             250,
             new ConfigDescription(
-                "How much of the map the minimap shows outdoors, in metres across. Satellite's auto zoom switches between this and the indoor value.",
+                "How much of the map the minimap shows outdoors, in metres across. Satellite's auto zoom switches between this and the indoor value. The zoom keys change what is shown for a while, not this setting.",
                 new AcceptableValueRange<int>(40, 900)
             )
         );
@@ -97,21 +97,30 @@ internal sealed class Settings
             "Metres across indoors",
             80,
             new ConfigDescription(
-                "How much of the map the minimap shows inside buildings, in metres across.",
+                "How much of the map the minimap shows inside buildings, in metres across. The zoom keys change what is shown for a while, not this setting.",
                 new AcceptableValueRange<int>(10, 120)
             )
         );
         ZoomInKey = config.Bind(
             Minimap,
             "Zoom in key",
-            new KeyboardShortcut(KeyCode.Keypad8),
-            "Shows less of the map, indoors and outdoors alike. Saved to the two settings above."
+            new KeyboardShortcut(KeyCode.KeypadPlus),
+            "Shows less of the map, indoors and outdoors alike, until the zoom is reset. Avoid the numpad's digits: with NumLock on, Windows lets go of Shift when one is pressed, which stops a sprint."
         );
         ZoomOutKey = config.Bind(
             Minimap,
             "Zoom out key",
-            new KeyboardShortcut(KeyCode.Keypad5),
-            "Shows more of the map, indoors and outdoors alike. Saved to the two settings above."
+            new KeyboardShortcut(KeyCode.KeypadMinus),
+            "Shows more of the map, indoors and outdoors alike, until the zoom is reset."
+        );
+        ZoomReset = config.Bind(
+            Minimap,
+            "Reset the zoom after (s)",
+            10,
+            new ConfigDescription(
+                "Seconds after the last press of a zoom key, the minimap goes back to the metres set above. 0 keeps the zoom until the raid ends.",
+                new AcceptableValueRange<int>(0, 600)
+            )
         );
         MinimapOpacity = config.Bind(
             Minimap,
@@ -124,6 +133,12 @@ internal sealed class Settings
             "Border (px)",
             2,
             new ConfigDescription("0 for none.", new AcceptableValueRange<int>(0, 10))
+        );
+        BorderColour = config.Bind(
+            Minimap,
+            "Border colour",
+            new Color(123 / 255f, 156 / 255f, 1f, 0.55f),
+            "The default is Satellite's own, a see-through blue. Alpha below 1 makes the border see-through."
         );
         FrameCap = config.Bind(
             Minimap,
@@ -226,9 +241,13 @@ internal sealed class Settings
 
     internal ConfigEntry<KeyboardShortcut> ZoomOutKey { get; }
 
+    internal ConfigEntry<int> ZoomReset { get; }
+
     internal ConfigEntry<float> MinimapOpacity { get; }
 
     internal ConfigEntry<int> BorderWidth { get; }
+
+    internal ConfigEntry<Color> BorderColour { get; }
 
     internal ConfigEntry<int> FrameCap { get; }
 

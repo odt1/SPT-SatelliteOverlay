@@ -48,19 +48,21 @@
   });
 
   // ---- the box -----------------------------------------------------------------------------------------------------
-  let box = Object.assign({ corner: 'TopRight', size: 275, x: 10, y: 10, circle: false, border: 2, opacity: 1 }, cfg.box || {});
+  let box = Object.assign({ corner: 'TopRight', size: 275, x: 10, y: 10, circle: false, border: 2, borderColor: '', opacity: 1 }, cfg.box || {});
   const style = document.createElement('style');
   document.head.appendChild(style);
   const px = (v) => Math.round(v / ratio) + 'px';
   function layout() {
     const h = String(box.corner).endsWith('Left') ? 'left' : 'right';
     const v = String(box.corner).startsWith('Bottom') ? 'bottom' : 'top';
+    // #RRGGBBAA from the mod; anything else is Satellite's own line colour
+    const line = /^#[0-9a-f]{8}$/i.test(box.borderColor) ? box.borderColor : 'var(--line-strong)';
     style.textContent =
       'html, body { background: transparent !important; }\n' +
       'body > *:not(#stage) { display: none !important; }\n' +
       '#stage { inset: auto !important; ' + v + ': ' + px(box.y) + ' !important; ' + h + ': ' + px(box.x) + ' !important;' +
       ' width: ' + px(box.size) + ' !important; height: ' + px(box.size) + ' !important; box-sizing: border-box !important;' +
-      ' border: ' + (box.border / ratio) + 'px solid var(--line-strong) !important; border-radius: ' + (box.circle ? '50%' : '0') + ' !important;' +
+      ' border: ' + (box.border / ratio) + 'px solid ' + line + ' !important; border-radius: ' + (box.circle ? '50%' : '0') + ' !important;' +
       ' background: var(--bg) !important; opacity: ' + box.opacity + ' !important; }\n' +
       'html.ov-parked #stage { visibility: hidden !important; }\n';
     // Satellite measures its stage on resize (vw, vh): the map, its zoom and the edge marks fit the box
@@ -73,10 +75,12 @@
   // ---- zoom: Satellite's own auto zoom, at the spans the mod sends --------------------------------------------------
   function spans(s) {
     forced = Object.assign({}, forced, { spanIn: s.in, spanOut: s.out });
-    // Satellite's sliders hold minus the metres (closer to the right); "input" applies them at once
+    // Satellite's sliders hold minus the metres (closer to the right); "input" applies them at once. Their 5 m steps
+    // are dropped (nobody sees these sliders), so the zoom keys' steps arrive as they are.
     for (const [id, metres] of [['optSpanIn', s.in], ['optSpanOut', s.out]]) {
       const slider = document.getElementById(id);
       if (!slider) continue;
+      slider.step = 'any';
       slider.value = String(-metres);
       slider.dispatchEvent(new Event('input'));
     }

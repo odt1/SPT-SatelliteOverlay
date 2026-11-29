@@ -25,7 +25,7 @@ internal sealed class Minimap : IDisposable
     private const string Title = "Satellite minimap";
 
     // Each press of a zoom key shows this much less or more of the map.
-    private const float ZoomStep = 1.25f;
+    private const double ZoomStep = 1.25;
 
     private readonly SatelliteProxy proxy;
     private readonly Settings settings;
@@ -37,6 +37,10 @@ internal sealed class Minimap : IDisposable
     private bool toggleWasHeld;
     private bool zoomInWasHeld;
     private bool zoomOutWasHeld;
+
+    // The zoom keys' zoom, on top of the span settings: steps out (in when below 0), and when the last press was.
+    private int zoomSteps;
+    private float zoomedAt;
     private string adapterNote;
 
     internal Minimap(SatelliteProxy proxy, Settings settings, Flyout flyout)
@@ -87,6 +91,7 @@ internal sealed class Minimap : IDisposable
                 settings.OffsetY,
                 settings.MinimapOpacity,
                 settings.BorderWidth,
+                settings.BorderColour,
             }
         )
             settings.SettingChangedFor(entry, PostBox);
@@ -110,9 +115,9 @@ internal sealed class Minimap : IDisposable
         + ",\"box\":"
         + BoxJson()
         + ",\"prefs\":{\"follow\":true,\"autoZoom\":true,\"keepZoom\":false,\"panel\":false,\"side\":false,\"spanIn\":"
-        + settings.SpanIndoors.Value
+        + Span(settings.SpanIndoors, zoomSteps)
         + ",\"spanOut\":"
-        + settings.SpanOutdoors.Value
+        + Span(settings.SpanOutdoors, zoomSteps)
         + "}}";
 
     private string BoxJson() =>
@@ -128,7 +133,9 @@ internal sealed class Minimap : IDisposable
         + (settings.MinimapShape.Value == Settings.Shape.Circle ? "true" : "false")
         + ",\"border\":"
         + settings.BorderWidth.Value
-        + ",\"opacity\":"
+        + ",\"borderColor\":\"#"
+        + ColorUtility.ToHtmlStringRGBA(settings.BorderColour.Value)
+        + "\",\"opacity\":"
         + settings.MinimapOpacity.Value.ToString("0.###", CultureInfo.InvariantCulture)
         + "}";
 
@@ -138,9 +145,9 @@ internal sealed class Minimap : IDisposable
         hud?.Post(
             "spans",
             "{\"in\":"
-                + settings.SpanIndoors.Value
+                + Span(settings.SpanIndoors, zoomSteps)
                 + ",\"out\":"
-                + settings.SpanOutdoors.Value
+                + Span(settings.SpanOutdoors, zoomSteps)
                 + "}",
             PostOptions.Retain
         );
@@ -166,6 +173,7 @@ internal sealed class Minimap : IDisposable
             {
                 shownForRaid = false;
                 SetLive(false);
+                ResetZoom("the raid ended");
                 hud.Hide();
                 Plugin.Log.LogInfo("minimap hidden (out of the raid)");
             }
@@ -194,9 +202,12 @@ internal sealed class Minimap : IDisposable
             && RaidState.GameplayVisible
             && !(settings.HideWithFlyout.Value && flyout != null && flyout.Shown);
         if (Pressed(settings.ZoomInKey.Value, ref zoomInWasHeld, gameFront && wanted))
-            Zoom(1f / ZoomStep);
+            Zoom(-1);
         if (Pressed(settings.ZoomOutKey.Value, ref zoomOutWasHeld, gameFront && wanted))
-            Zoom(ZoomStep);
+            Zoom(1);
+        int resetAfter = settings.ZoomReset.Value;
+        if (zoomSteps != 0 && resetAfter > 0 && Time.realtimeSinceStartup - zoomedAt >= resetAfter)
+            ResetZoom(resetAfter + " s after the last zoom key");
         SetLive(wanted);
     }
 
@@ -208,14 +219,43 @@ internal sealed class Minimap : IDisposable
         return pressed;
     }
 
-    /// <summary>Both spans by the same factor, saved to the settings (which clamp them to Satellite's ranges).</summary>
-    private void Zoom(float factor)
+    /// <summary>
+    /// The metres across the minimap shows: the setting, zoomed by the zoom keys' steps and kept to its range (which
+    /// is Satellite's).
+    /// </summary>
+    private static int Span(ConfigEntry<int> setting, int steps)
     {
-        settings.SpanOutdoors.Value = Mathf.RoundToInt(settings.SpanOutdoors.Value * factor);
-        settings.SpanIndoors.Value = Mathf.RoundToInt(settings.SpanIndoors.Value * factor);
+        var range = (AcceptableValueRange<int>)setting.Description.AcceptableValues;
+        double metres = setting.Value * Math.Pow(ZoomStep, steps);
+        return (int)Math.Round(Math.Min(range.MaxValue, Math.Max(range.MinValue, metres)));
+    }
+
+    /// <summary>
+    /// One step out (1) or in (-1), indoors and outdoors alike. The settings stay as they are; steps that change
+    /// neither span (both at Satellite's limit) are not counted, so the other key always undoes the last press.
+    /// </summary>
+    private void Zoom(int direction)
+    {
+        zoomedAt = Time.realtimeSinceStartup;
+        int steps = zoomSteps + direction;
+        int outdoors = Span(settings.SpanOutdoors, steps);
+        int indoors = Span(settings.SpanIndoors, steps);
+        if (outdoors == Span(settings.SpanOutdoors, zoomSteps) && indoors == Span(settings.SpanIndoors, zoomSteps))
+            return;
+        zoomSteps = steps;
+        PostSpans();
         Plugin.Log.LogInfo(
-            $"minimap zoom: {settings.SpanOutdoors.Value} m outdoors, {settings.SpanIndoors.Value} m indoors"
+            $"minimap zoom {zoomSteps:+0;-0;0}: {outdoors} m outdoors, {indoors} m indoors"
         );
+    }
+
+    private void ResetZoom(string why)
+    {
+        if (zoomSteps == 0)
+            return;
+        zoomSteps = 0;
+        PostSpans();
+        Plugin.Log.LogInfo($"minimap zoom reset ({why})");
     }
 
     private void SetLive(bool on)
