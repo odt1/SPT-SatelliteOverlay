@@ -12,10 +12,6 @@
   let key = cfg.key || { code: 'KeyM', ctrl: false, shift: false, alt: false };
   const send = (what) => { if (ov && ov.send) ov.send('flyout', what); };
 
-  // Satellite's fullscreen fills the flyout's whole window, which is cut down to the box, so its interface ends up
-  // off the visible part. With no fullscreen in the browser Satellite hides its button, and F does nothing.
-  try { delete Element.prototype.requestFullscreen; } catch (e) { /* the button stays */ }
-
   // Between uses the flyout stays up with nothing of it on screen; Satellite keeps drawing there a few times a second
   // (adapter-common.js), so a peek opens on where the player is now.
   if (kit) kit.setParked(true);

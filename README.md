@@ -39,7 +39,7 @@ No alt-tab. No device to find and carry. Native sharpness. *Just the map.*
 | Key | What it does |
 |---|---|
 | **Hold M** | Peek: the full Satellite over the game. Movement and mouse-look keep working; let go to close it. |
-| **Tap M** | Use it: the cursor comes up and the game's controls pause, and your keys work Satellite: its shortcuts (`/` search, `[` `]` floors, `;` follow, `+` `-` zoom...) and typing in its search box. **M**, **Esc** or **Tab** closes it; Esc first closes whatever Satellite has open (a search, its menu, a marker card), M types an m while you're in the search box, and Tab always closes it without opening your inventory. Satellite's fullscreen button isn't there in the flyout: there it would push Satellite's interface off the box. |
+| **Tap M** | Use it: the cursor comes up and the game's controls pause, and your keys work Satellite: its shortcuts (`/` search, `[` `]` floors, `;` follow, `+` `-` zoom...) and typing in its search box. **M**, **Esc** or **Tab** closes it; Esc first closes whatever Satellite has open (a search, its menu, a marker card), M types an m while you're in the search box, and Tab always closes it without opening your inventory. **F** (or Satellite's fullscreen button) hides Satellite's interface so the flyout shows only the map; **F** again brings it back. |
 | **End** | Minimap on or off. |
 | **Numpad + / −** | Zoom the minimap in or out, **1.25×** per press. It goes back to your zoom 10 s after the last press (or at the end of the raid if you set the reset to 0). |
 
