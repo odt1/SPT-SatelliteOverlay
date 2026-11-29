@@ -219,7 +219,7 @@ internal sealed class Settings
         );
         MeasureCost = config.Bind(
             Advanced,
-            "Measure the minimap's cost",
+            "Measure the cost of the minimap",
             false,
             "Turn on in a raid, close this window and stand still, looking at one spot, for about three minutes. The minimap goes through hidden, parked, and live at 15, 30 and 60 fps and uncapped, and the game's frame times in each go to the BepInEx log. Switches itself off when done; opening the flyout, the inventory or this window stops it."
         );

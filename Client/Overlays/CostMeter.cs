@@ -10,7 +10,7 @@ using UnityEngine;
 namespace SatelliteOverlay.Client.Overlays;
 
 /// <summary>
-/// "Measure the minimap's cost": in a raid, takes the minimap through hidden, parked and live at several frame rate
+/// "Measure the cost of the minimap": in a raid, takes the minimap through hidden, parked and live at several frame rate
 /// caps, and writes the game's frame times in each to the log.
 /// </summary>
 /// <remarks>

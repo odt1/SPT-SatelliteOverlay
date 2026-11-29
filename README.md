@@ -6,7 +6,7 @@ No alt-tab. No device to find and carry. Native sharpness. *Just the map.*
 
 ---
 
-## SatelliteOverlay 0.3.2 · Built for SPT 4.1.6 · Client mod
+## SatelliteOverlay 0.3.3 · Built for SPT 4.1.6 · Client mod
 
 **The short version:**
 - **Minimap**: Satellite's map in a corner of the screen. It follows you, stays north-up, and zooms itself between indoors and outdoors. Square or circle, any size, any corner.
@@ -64,7 +64,7 @@ Every key can be changed in F12. The flyout key can be a mouse button too (middl
 | | Keep held keys through a peek | on | Opening the flyout briefly takes the keyboard from the game; this presses the keys you hold (W, Shift...) again, so you keep moving. |
 | 3. Advanced | Local port | 46969 | See *Under the hood*. 0 picks any free port. |
 | | Log input and focus state, Developer tools | off | For bug hunting. |
-| | Measure the minimap's cost | off | See *Performance*. |
+| | Measure the cost of the minimap | off | See *Performance*. |
 
 ---
 
@@ -74,7 +74,7 @@ Every key can be changed in F12. The flyout key can be a mouse button too (middl
 - **The minimap is capped at 30 fps** by default, which is plenty for a map. While it's hidden in the inventory or under the flyout it ticks over at 4 fps, so it's current the moment it's back.
 - **Out of the raid: zero.** Both overlays are hidden for real and draw nothing.
 - **Satellite's own side**: with the map watched all raid, Satellite's reports cost the game about 0.1 ms each. Satellite says so in the log when that ever gets slow.
-- **Measure it yourself**: in a raid, switch on **Advanced → Measure the minimap's cost**, close F12 and stand still for about three minutes. The minimap goes through hidden, parked and live at several caps, and `BepInEx/LogOutput.log` gets the frame time of each, with a summary line at the end.
+- **Measure it yourself**: in a raid, switch on **Advanced → Measure the cost of the minimap**, close F12 and stand still for about three minutes. The minimap goes through hidden, parked and live at several caps, and `BepInEx/LogOutput.log` gets the frame time of each, with a summary line at the end.
 - **Frame generation**: driver-level frame generation (AMD Fluid Motion Frames, Lossless Scaling, NVIDIA Smooth Motion) can stutter while any overlay window is up, at an unchanged frame rate. That's how Windows presents a game with a window over it (see WebOverlay's troubleshooting guide). If you use one of them, turn the minimap off with **End** and peek when you need the map.
 
 ## Plays well with others

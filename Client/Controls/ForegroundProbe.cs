@@ -32,18 +32,25 @@ internal static class ForegroundProbe
     internal static bool GameInFront =>
         GameWindow != IntPtr.Zero && GetForegroundWindow() == gameWindow;
 
-    /// <summary>A window of this process other than the game's is in front: an overlay has the keyboard.</summary>
-    internal static bool OverlayInFront
+    /// <summary>
+    /// This process's window of that title has the keyboard: one overlay in particular, as WebOverlay names each
+    /// overlay's window after its title. Other mods' overlays (ModProfiler's window, say) don't count.
+    /// </summary>
+    internal static bool InFront(string title)
     {
-        get
-        {
-            IntPtr game = GameWindow;
-            IntPtr foreground = GetForegroundWindow();
-            if (foreground == IntPtr.Zero || foreground == game)
-                return false;
-            GetWindowThreadProcessId(foreground, out uint owner);
-            return owner == processId;
-        }
+        IntPtr game = GameWindow;
+        IntPtr foreground = GetForegroundWindow();
+        if (foreground == IntPtr.Zero || foreground == game)
+            return false;
+        GetWindowThreadProcessId(foreground, out uint owner);
+        if (owner != processId)
+            return false;
+        // InternalGetWindowText reads the stored title and sends the window nothing (GetWindowText would send
+        // WM_GETTEXT to the overlay's thread and wait for it). One character of room more than the title, so a longer
+        // title doesn't match by being cut.
+        var text = new StringBuilder(title.Length + 2);
+        int length = InternalGetWindowText(foreground, text, text.Capacity);
+        return length == title.Length && text.ToString() == title;
     }
 
     /// <summary>The game or one of its overlays is in front, as opposed to another program.</summary>
@@ -119,6 +126,9 @@ internal static class ForegroundProbe
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hwnd, StringBuilder className, int maxCount);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int InternalGetWindowText(IntPtr hwnd, StringBuilder text, int maxCount);
 
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hwnd);

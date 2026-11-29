@@ -38,7 +38,10 @@ internal sealed class Flyout : IDisposable
         PeekLatched,
     }
 
-    private const string Title = "Satellite";
+    // Also how the panel's window is told from other overlays (ForegroundProbe.InFront), so it must be this mod's own.
+    private const string Title = "SatelliteOverlay flyout";
+
+    private static bool PanelInFront => ForegroundProbe.InFront(Title);
 
     // A zero-sized rectangle: WebOverlay turns it into an empty window region, which clips the picture and the mouse.
     private static readonly OverlayRegion[] Nothing = { new OverlayRegion(0, 0, 0, 0) };
@@ -165,8 +168,11 @@ internal sealed class Flyout : IDisposable
         KeyboardShortcut key = settings.FlyoutKey.Value;
         if (waitRelease && !Keys.Held(key.MainKey))
             waitRelease = false;
-        // Another program in front: whatever the keys do there is not meant for the game.
-        bool held = !waitRelease && ForegroundProbe.OursInFront && Keys.Held(key, keyWasHeld);
+        // Another program or another mod's overlay in front: whatever the keys do there is not meant for us.
+        bool held =
+            !waitRelease
+            && (ForegroundProbe.GameInFront || PanelInFront)
+            && Keys.Held(key, keyWasHeld);
         bool pressed = held && !keyWasHeld;
         bool released = !held && keyWasHeld;
         keyWasHeld = held;
@@ -234,7 +240,7 @@ internal sealed class Flyout : IDisposable
                     break;
                 }
 
-                if (ForegroundProbe.OverlayInFront)
+                if (PanelInFront)
                     panelSeenInFront = true;
                 else if (panelSeenInFront && ForegroundProbe.GameInFront)
                     Latch();
@@ -251,7 +257,7 @@ internal sealed class Flyout : IDisposable
 
         KeepKeyboardWithGame(now);
         RunRepress(now);
-        GameInputBlocker.Blocked = mode == Mode.Interactive && ForegroundProbe.OverlayInFront;
+        GameInputBlocker.Blocked = mode == Mode.Interactive && PanelInFront;
     }
 
     internal void OnApplicationFocus(bool focused) =>
@@ -354,7 +360,7 @@ internal sealed class Flyout : IDisposable
         {
             // The press that closed it is not the start of the next peek.
             waitRelease = true;
-            if (ForegroundProbe.OverlayInFront)
+            if (PanelInFront)
             {
                 bool ok = ForegroundProbe.FocusGame();
                 if (!ok)
@@ -392,7 +398,7 @@ internal sealed class Flyout : IDisposable
     // (a Show whose answer was lost, a stray click) would leave the player unable to move.
     private void KeepKeyboardWithGame(float now)
     {
-        if (mode == Mode.Interactive || !primed || !ForegroundProbe.OverlayInFront)
+        if (mode == Mode.Interactive || !primed || !PanelInFront)
         {
             panelFrontSince = -1f;
             return;
