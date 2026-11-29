@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- References (game, BepInEx, SPT modules from the install), deploy and packaging come from build/Spt.Client.targets. -->
+  <PropertyGroup>
+    <SptModKind>Client</SptModKind>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <SptPublicize>true</SptPublicize>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Hard dependency, loaded by the game from its own folder: never copied next to this plugin. -->
+    <Reference
+      Include="$(SptRoot)BepInEx\plugins\Anvil-WebOverlay\Anvil-WebOverlay.dll"
+      Private="false"
+    />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Pages and scripts the local proxy serves under /ov/, read from the assembly. -->
+    <EmbeddedResource Include="Web\*" LogicalName="Web/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

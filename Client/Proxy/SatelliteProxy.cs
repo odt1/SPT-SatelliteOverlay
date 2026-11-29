@@ -1,0 +1,548 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace SatelliteOverlay.Client.Proxy;
+
+/// <summary>
+/// A plain-http doorway on the loopback to Satellite's page on the SPT server.
+/// </summary>
+/// <remarks>
+/// WebView2 refuses the SPT server's self-signed certificate and WebOverlay has no way to accept it, so the overlays
+/// load Satellite from here instead. Everything under /satellite/ is forwarded to the server the game talks to
+/// (RequestHandler.Host), whose certificate is accepted for that one address only. The index page asked for with
+/// <c>?ov=mini</c> or <c>?ov=panel</c> gets this mod's adapter injected before Satellite's own scripts; /ov/ serves the
+/// mod's own files. The design is TSD Technologies' SatelliteBridge (MIT), extended to every method, live SSE, cache
+/// headers and a fixed port, so the overlays' origin and their localStorage stay the same across sessions.
+/// No Unity or BepInEx types here: the file also compiles into a desktop test host.
+/// </remarks>
+internal sealed class SatelliteProxy : IDisposable
+{
+    internal const string Root = "/satellite/";
+    internal const string AssetRoot = "/ov/";
+
+    private static readonly Dictionary<string, string> AssetTypes = new(
+        StringComparer.OrdinalIgnoreCase
+    )
+    {
+        [".html"] = "text/html; charset=utf-8",
+        [".js"] = "text/javascript; charset=utf-8",
+        [".css"] = "text/css; charset=utf-8",
+        [".svg"] = "image/svg+xml",
+        [".png"] = "image/png",
+    };
+
+    // Response headers passed on as they are. Content-Length and Content-Encoding are not: bodies arrive decompressed
+    // and go out chunked.
+    private static readonly string[] PassedHeaders =
+    {
+        "Cache-Control",
+        "ETag",
+        "Last-Modified",
+        "Expires",
+        "X-Accel-Buffering",
+    };
+
+    private readonly Uri backend;
+    private readonly int wantedPort;
+    private readonly string listenHost;
+    private readonly string version;
+    private readonly Func<string, byte[]> asset;
+    private readonly Func<string, string> pageConfig;
+    private readonly Action<string> info;
+    private readonly Action<string> warn;
+    private readonly CancellationTokenSource stop = new();
+
+    // Tiles come in bursts of dozens; the SSE streams don't count against this, as they never end.
+    private readonly SemaphoreSlim slots = new(48);
+    private HttpListener listener;
+    private int warnings;
+
+    /// <param name="backend">The SPT server, e.g. <c>https://127.0.0.1:6969</c> (RequestHandler.Host).</param>
+    /// <param name="port">The port to listen on; 0, or a port in use, takes any free one.</param>
+    /// <param name="listenHost">127.0.0.1 in the game. A desktop test host on Windows may need localhost (http.sys).</param>
+    /// <param name="version">Put on asset addresses so a new build is never served from the browser's cache.</param>
+    /// <param name="asset">The mod's file at a name such as <c>adapter-panel.js</c>, or null.</param>
+    /// <param name="pageConfig">JSON handed to the adapter of a mode (<c>mini</c>, <c>panel</c>) as <c>window.SatelliteOverlay</c>.</param>
+    internal SatelliteProxy(
+        Uri backend,
+        int port,
+        string listenHost,
+        string version,
+        Func<string, byte[]> asset,
+        Func<string, string> pageConfig,
+        Action<string> info,
+        Action<string> warn
+    )
+    {
+        this.backend = new Uri(backend.GetLeftPart(UriPartial.Authority) + "/");
+        wantedPort = port;
+        this.listenHost = listenHost;
+        this.version = version;
+        this.asset = asset;
+        this.pageConfig = pageConfig;
+        this.info = info;
+        this.warn = warn;
+    }
+
+    internal string Origin { get; private set; }
+
+    internal int Port { get; private set; }
+
+    /// <summary>Satellite's page in one of the adapter modes.</summary>
+    internal string PageUrl(string mode) => Origin + Root + "?ov=" + mode;
+
+    internal string AssetUrl(string name) => Origin + AssetRoot + name + "?v=" + version;
+
+    /// <summary>Starts listening; false when no port could be had at all.</summary>
+    internal bool Start()
+    {
+        if (wantedPort > 0 && TryListen(wantedPort, out Exception first) == false)
+            warn(
+                $"port {wantedPort} is taken ({first.GetType().Name}: {first.Message}); using a free one instead."
+                    + " Satellite's settings in the overlays will start from their defaults on this origin."
+            );
+        if (listener == null)
+        {
+            for (int attempt = 0; attempt < 3 && listener == null; attempt++)
+            {
+                if (!TryListen(FreePort(), out Exception error) && attempt == 2)
+                {
+                    warn("could not listen on the loopback at all: " + error.Message);
+                    return false;
+                }
+            }
+        }
+
+        Task.Run(Listen);
+        info(
+            $"serving Satellite from {backend.GetLeftPart(UriPartial.Authority)} at {Origin}{Root}"
+        );
+        return true;
+    }
+
+    private bool TryListen(int port, out Exception error)
+    {
+        error = null;
+        var candidate = new HttpListener();
+        string origin = "http://" + listenHost + ":" + port;
+        try
+        {
+            candidate.Prefixes.Add(origin + "/");
+            candidate.Start();
+        }
+        catch (Exception ex)
+        {
+            error = ex;
+            try
+            {
+                candidate.Close();
+            }
+            catch { }
+            return false;
+        }
+
+        listener = candidate;
+        Port = port;
+        Origin = origin;
+        return true;
+    }
+
+    private static int FreePort()
+    {
+        var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        return port;
+    }
+
+    private async Task Listen()
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            HttpListenerContext context;
+            try
+            {
+                context = await listener.GetContextAsync().ConfigureAwait(false);
+            }
+            catch (Exception) when (stop.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (HttpListenerException ex)
+            {
+                Warn("listener stopped: " + ex.Message);
+                break;
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+
+            _ = Serve(context);
+        }
+    }
+
+    private async Task Serve(HttpListenerContext context)
+    {
+        HttpListenerRequest request = context.Request;
+        HttpListenerResponse response = context.Response;
+        try
+        {
+            // Only this machine, and only under the addresses a page of ours uses: a page on some other site that
+            // rebinds its name to 127.0.0.1 still sends its own Host, and is turned away.
+            if (
+                request.RemoteEndPoint == null
+                || !IPAddress.IsLoopback(request.RemoteEndPoint.Address)
+                || !HostAllowed(request)
+            )
+            {
+                await Refuse(response, 403, "Forbidden").ConfigureAwait(false);
+                return;
+            }
+
+            string path = request.Url.AbsolutePath;
+            if (path.StartsWith(AssetRoot, StringComparison.Ordinal))
+            {
+                await ServeAsset(response, path.Substring(AssetRoot.Length)).ConfigureAwait(false);
+                return;
+            }
+
+            if (!path.StartsWith(Root, StringComparison.Ordinal) && path != Root.TrimEnd('/'))
+            {
+                await Refuse(response, 403, "Forbidden").ConfigureAwait(false);
+                return;
+            }
+
+            await Forward(request, response).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!stop.IsCancellationRequested)
+        {
+            // The page went away mid-answer (a reload, a closed overlay): nothing to tell anyone.
+            if (
+                !(ex is HttpListenerException || ex is IOException || ex is ObjectDisposedException)
+            )
+                Warn($"{request.HttpMethod} {request.RawUrl}: {ex.GetType().Name}: {ex.Message}");
+        }
+        catch (Exception) { }
+        finally
+        {
+            try
+            {
+                response.Close();
+            }
+            catch { }
+        }
+    }
+
+    private bool HostAllowed(HttpListenerRequest request)
+    {
+        string host = request.Headers["Host"];
+        return host == "127.0.0.1:" + Port || host == "localhost:" + Port;
+    }
+
+    private async Task Forward(HttpListenerRequest request, HttpListenerResponse response)
+    {
+        string method = request.HttpMethod;
+        if (method != "GET" && method != "POST" && method != "HEAD")
+        {
+            await Refuse(response, 405, "Method not allowed").ConfigureAwait(false);
+            return;
+        }
+
+        var target = new Uri(backend, request.RawUrl);
+        if (
+            target.Authority != backend.Authority
+            || !(target.AbsolutePath + "/").StartsWith(Root, StringComparison.Ordinal)
+        )
+        {
+            await Refuse(response, 403, "Forbidden").ConfigureAwait(false);
+            return;
+        }
+
+        bool stream = target.AbsolutePath.EndsWith(
+            "/api/stream",
+            StringComparison.OrdinalIgnoreCase
+        );
+        string mode = AdapterMode(request);
+        bool slot = false;
+        if (!stream)
+        {
+            slot = await slots
+                .WaitAsync(TimeSpan.FromSeconds(15), stop.Token)
+                .ConfigureAwait(false);
+            if (!slot)
+            {
+                await Refuse(response, 503, "Busy").ConfigureAwait(false);
+                return;
+            }
+        }
+
+        try
+        {
+#pragma warning disable SYSLIB0014 // HttpWebRequest: the one client both Unity's Mono and the desktop test host have
+            var upstream = (HttpWebRequest)WebRequest.Create(target);
+#pragma warning restore SYSLIB0014
+            upstream.Method = method;
+            upstream.AllowAutoRedirect = false;
+            upstream.KeepAlive = true;
+            upstream.Timeout = 15000;
+            // The stream says ": quiet" every 2 s, so a long silence means the server is gone.
+            upstream.ReadWriteTimeout = 30000;
+            upstream.AutomaticDecompression =
+                DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            upstream.ServicePoint.ConnectionLimit = 96;
+            upstream.UserAgent = "SatelliteOverlay/" + version;
+            upstream.ServerCertificateValidationCallback = AcceptBackend;
+            if (!string.IsNullOrEmpty(request.Headers["Accept"]))
+                upstream.Accept = request.Headers["Accept"];
+            if (!string.IsNullOrEmpty(request.Headers["Accept-Language"]))
+                upstream.Headers["Accept-Language"] = request.Headers["Accept-Language"];
+            if (!string.IsNullOrEmpty(request.Headers["If-None-Match"]))
+                upstream.Headers["If-None-Match"] = request.Headers["If-None-Match"];
+            if (DateTime.TryParse(request.Headers["If-Modified-Since"], out DateTime since))
+                upstream.IfModifiedSince = since;
+
+            using (stop.Token.Register(upstream.Abort))
+            {
+                if (method == "POST")
+                {
+                    if (!string.IsNullOrEmpty(request.ContentType))
+                        upstream.ContentType = request.ContentType;
+                    if (request.ContentLength64 >= 0)
+                        upstream.ContentLength = request.ContentLength64;
+                    else
+                        upstream.SendChunked = true;
+                    using Stream body = await upstream
+                        .GetRequestStreamAsync()
+                        .ConfigureAwait(false);
+                    await request
+                        .InputStream.CopyToAsync(body, 81920, stop.Token)
+                        .ConfigureAwait(false);
+                }
+
+                HttpWebResponse answer;
+                try
+                {
+                    answer = (HttpWebResponse)
+                        await upstream.GetResponseAsync().ConfigureAwait(false);
+                }
+                catch (WebException ex) when (ex.Response is HttpWebResponse failed)
+                {
+                    // 304, 404 (a tile a map doesn't have) and the like are answers, not failures.
+                    answer = failed;
+                }
+                catch (WebException ex)
+                {
+                    Warn(
+                        $"the SPT server did not answer {method} {target.PathAndQuery}: {ex.Status}: {ex.Message}"
+                    );
+                    await Refuse(response, 503, Unreachable()).ConfigureAwait(false);
+                    return;
+                }
+
+                using (answer)
+                {
+                    await Relay(request, response, answer, mode, stream).ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            if (slot)
+                slots.Release();
+        }
+    }
+
+    private bool AcceptBackend(
+        object sender,
+        System.Security.Cryptography.X509Certificates.X509Certificate certificate,
+        System.Security.Cryptography.X509Certificates.X509Chain chain,
+        SslPolicyErrors errors
+    )
+    {
+        if (errors == SslPolicyErrors.None)
+            return true;
+        // SPT's own self-signed certificate, for the server the game itself talks to and nothing else.
+        return sender is HttpWebRequest asking && asking.RequestUri.Authority == backend.Authority;
+    }
+
+    private async Task Relay(
+        HttpListenerRequest request,
+        HttpListenerResponse response,
+        HttpWebResponse answer,
+        string mode,
+        bool stream
+    )
+    {
+        int status = (int)answer.StatusCode;
+        response.StatusCode = status;
+        if (!string.IsNullOrEmpty(answer.ContentType))
+            response.ContentType = answer.ContentType;
+        foreach (string header in PassedHeaders)
+        {
+            string value = answer.Headers[header];
+            if (!string.IsNullOrEmpty(value))
+                response.Headers[header] = value;
+        }
+
+        string location = answer.Headers["Location"];
+        if (!string.IsNullOrEmpty(location))
+        {
+            // The server redirects with paths; an absolute address to itself would leave the proxy.
+            string self = backend.GetLeftPart(UriPartial.Authority);
+            if (location.StartsWith(self, StringComparison.OrdinalIgnoreCase))
+                location = Origin + location.Substring(self.Length);
+            response.Headers["Location"] = location;
+        }
+
+        if (
+            request.HttpMethod == "HEAD"
+            || status == 204
+            || status == 304
+            || (status >= 300 && status < 400)
+        )
+        {
+            response.ContentLength64 = 0;
+            return;
+        }
+
+        using Stream input = answer.GetResponseStream();
+        bool html =
+            answer.ContentType != null
+            && answer.ContentType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase);
+        if (mode != null && html && status == 200)
+        {
+            string page;
+            using (var reader = new StreamReader(input, Encoding.UTF8))
+                page = await reader.ReadToEndAsync().ConfigureAwait(false);
+            byte[] bytes = Encoding.UTF8.GetBytes(Inject(page, mode));
+            response.Headers["Cache-Control"] = "no-store";
+            response.ContentLength64 = bytes.Length;
+            await response
+                .OutputStream.WriteAsync(bytes, 0, bytes.Length, stop.Token)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        response.SendChunked = true;
+        var buffer = new byte[stream ? 16384 : 65536];
+        int read;
+        while (
+            (
+                read = await input
+                    .ReadAsync(buffer, 0, buffer.Length, stop.Token)
+                    .ConfigureAwait(false)
+            ) > 0
+        )
+        {
+            await response
+                .OutputStream.WriteAsync(buffer, 0, read, stop.Token)
+                .ConfigureAwait(false);
+            // Each read goes out at once: the SSE stream is only useful live, and on the loopback a chunk per read
+            // costs nothing worth saving.
+            await response.OutputStream.FlushAsync(stop.Token).ConfigureAwait(false);
+        }
+    }
+
+    private static string AdapterMode(HttpListenerRequest request)
+    {
+        string mode = request.QueryString["ov"];
+        return mode == "mini" || mode == "panel" ? mode : null;
+    }
+
+    /// <summary>The adapter goes in ahead of Satellite's own scripts, which load at the end of the body.</summary>
+    private string Inject(string page, string mode)
+    {
+        int head = page.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
+        if (head < 0)
+        {
+            Warn("Satellite's page has no </head>; served without the overlay adapter.");
+            return page;
+        }
+
+        var tags = new StringBuilder();
+        tags.Append("<script>window.SatelliteOverlay=")
+            .Append(pageConfig(mode) ?? "{}")
+            .Append(";</script>");
+        if (asset("adapter-" + mode + ".css") != null)
+            tags.Append("<link rel=\"stylesheet\" href=\"")
+                .Append(AssetRoot)
+                .Append("adapter-")
+                .Append(mode)
+                .Append(".css?v=")
+                .Append(version)
+                .Append("\">");
+        tags.Append("<script src=\"")
+            .Append(AssetRoot)
+            .Append("adapter-")
+            .Append(mode)
+            .Append(".js?v=")
+            .Append(version)
+            .Append("\"></script>");
+        return page.Substring(0, head) + tags + page.Substring(head);
+    }
+
+    private async Task ServeAsset(HttpListenerResponse response, string name)
+    {
+        byte[] bytes = name.IndexOf('/') < 0 && name.IndexOf('\\') < 0 ? asset(name) : null;
+        if (bytes == null || !AssetTypes.TryGetValue(Path.GetExtension(name), out string type))
+        {
+            await Refuse(response, 404, "Not found").ConfigureAwait(false);
+            return;
+        }
+
+        response.StatusCode = 200;
+        response.ContentType = type;
+        response.Headers["Cache-Control"] = "no-cache";
+        response.ContentLength64 = bytes.Length;
+        await response
+            .OutputStream.WriteAsync(bytes, 0, bytes.Length, stop.Token)
+            .ConfigureAwait(false);
+    }
+
+    private string Unreachable() =>
+        "<!doctype html><meta charset=utf-8><body style=\"background:#0c0c12;color:#ccc;font:16px system-ui;padding:2em\">"
+        + "<h3>Satellite is not reachable</h3><p>The SPT server at "
+        + WebUtility.HtmlEncode(backend.GetLeftPart(UriPartial.Authority))
+        + " did not answer. Start it with Satellite installed; this page reloads in 5 seconds.</p>"
+        + "<script>setTimeout(()=>location.reload(),5000)</script>";
+
+    private static async Task Refuse(HttpListenerResponse response, int status, string text)
+    {
+        response.StatusCode = status;
+        bool page = text.StartsWith("<!doctype", StringComparison.Ordinal);
+        response.ContentType = page ? "text/html; charset=utf-8" : "text/plain; charset=utf-8";
+        response.Headers["Cache-Control"] = "no-store";
+        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        response.ContentLength64 = bytes.Length;
+        await response.OutputStream.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
+    }
+
+    // A dead server makes every tile fail; the log gets the first few and then a note that it went quiet.
+    private void Warn(string message)
+    {
+        int count = Interlocked.Increment(ref warnings);
+        if (count <= 20)
+            warn(message);
+        else if (count == 21)
+            warn("more proxy errors follow; not logging them.");
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        try
+        {
+            listener?.Close();
+        }
+        catch { }
+    }
+}
