@@ -83,7 +83,6 @@ public class Plugin : BaseUnityPlugin
         Coexistence.Check(settings);
         // Found on the main thread, which owns the game window; the overlay thread uses the answer later.
         _ = ForegroundProbe.GameWindow;
-        // The panel first, then the HUD: a panel created while a HUD exists starts a second browser (WebOverlay).
         flyout = new Flyout(proxy, settings);
         flyout.Create();
         minimap = new Minimap(proxy, settings, flyout);
@@ -97,8 +96,6 @@ public class Plugin : BaseUnityPlugin
         meter?.Update();
         minimap?.Update();
     }
-
-    private void OnApplicationFocus(bool focused) => flyout?.OnApplicationFocus(focused);
 
     internal void OnRaidEnded() => flyout?.Close("raid ended");
 

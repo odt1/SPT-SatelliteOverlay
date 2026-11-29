@@ -6,7 +6,7 @@ SatelliteOverlay contains code adapted from the MIT-licensed mods below; their n
 
 | Project | Author | What came from it | Where |
 |---|---|---|---|
-| [ModProfiler](https://github.com/maschine34675/ModProfiler) | maschine | The game input block while a web panel is used (a prefix on EFT's `InputManager` delivery method), and the probe that tells the game's window from an overlay's. | `Client/Controls/GameInputBlocker.cs`, `Client/Controls/ForegroundProbe.cs` |
+| [ModProfiler](https://github.com/maschine34675/ModProfiler) | maschine | The game input block while a web page is used (a prefix on EFT's `InputManager` delivery method), the cursor request through EFT's input tree, and the probe that finds the game's window. | `Client/Controls/GameInputBlocker.cs`, `Client/Controls/CursorRequest.cs`, `Client/Controls/ForegroundProbe.cs` |
 | [TSD Technologies](https://github.com/NomadTribals/TSD-Technologies) | nomadtribals | The design of a loopback proxy that brings Satellite's page into WebOverlay (its `SatelliteBridge`), and the minimap visibility conditions (its `MinimapVisibility`). | `Client/Proxy/SatelliteProxy.cs`, `Client/Game/RaidState.cs` |
 | [DynamicMaps](https://github.com/acidphantasm/SPT-DynamicMaps) | Michael P. Starkweather (mpstark), maintained by acidphantasm | The raid start and end hooks on `GameWorld`. | `Client/Game/RaidState.cs` |
 

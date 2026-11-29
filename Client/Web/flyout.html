@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SatelliteOverlay flyout</title>
+<!--
+  SatelliteOverlay: the flyout's own page. The flyout is a glass HUD over the whole game picture; Satellite's page is
+  an iframe in a box in the middle, so it lays itself out for the box as in any browser window of that size. The mod
+  cuts the HUD's window down to the same box (and to nothing between uses), and sends the box in screen pixels.
+  Satellite's page (adapter-panel.js) talks to the mod through this page's window.overlay.
+-->
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  #satellite { position: fixed; left: 7.5%; top: 7.5%; width: 85%; height: 85%; border: 0; display: block; background: #0c0c12; }
+</style>
+</head>
+<body>
+<iframe id="satellite" src="/satellite/?ov=panel" title="Satellite"></iframe>
+<script>
+(() => {
+  'use strict';
+  const frame = document.getElementById('satellite');
+  let box = null;
+  const px = (v) => v / (window.devicePixelRatio || 1) + 'px';
+  function layout() {
+    if (!box) return;
+    Object.assign(frame.style, { left: px(box.x), top: px(box.y), width: px(box.w), height: px(box.h), opacity: String(box.opacity) });
+  }
+  const ov = window.overlay;
+  if (ov && ov.on) ov.on('box', (json) => { try { box = JSON.parse(json); layout(); } catch (e) { /* keep the box */ } });
+  window.addEventListener('resize', layout);
+})();
+</script>
+</body>
+</html>

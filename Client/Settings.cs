@@ -160,7 +160,7 @@ internal sealed class Settings
             Flyout,
             "Flyout key",
             new KeyboardShortcut(KeyCode.M),
-            "Hold to peek at Satellite while you keep playing; tap to use it with the mouse and keyboard. In use, this key or Esc closes it."
+            "Hold to peek at Satellite while you keep playing; tap to use it with the mouse. In use, this key or Esc closes it, and the other keys work Satellite (its shortcuts, typing in its search)."
         );
         HoldThreshold = config.Bind(
             Flyout,
@@ -176,7 +176,7 @@ internal sealed class Settings
             "Size (% of the screen)",
             85,
             new ConfigDescription(
-                "Width and height of the flyout. Takes effect at the next game start.",
+                "Width and height of the flyout.",
                 new AcceptableValueRange<int>(40, 100)
             )
         );
@@ -184,16 +184,7 @@ internal sealed class Settings
             Flyout,
             "Opacity",
             1f,
-            new ConfigDescription(
-                "1 is solid. Takes effect at the next game start.",
-                new AcceptableValueRange<float>(0.3f, 1f)
-            )
-        );
-        RepressKeys = config.Bind(
-            Flyout,
-            "Keep held keys through a peek",
-            true,
-            "Opening the flyout briefly takes the keyboard from the game, which can make it forget keys you are holding (walking with W stops). This presses them again for the game."
+            new ConfigDescription("1 is solid.", new AcceptableValueRange<float>(0.3f, 1f))
         );
 
         Port = config.Bind(
@@ -209,13 +200,13 @@ internal sealed class Settings
             Advanced,
             "Log input and focus state",
             false,
-            "Writes the flyout's focus and visibility changes to the BepInEx log."
+            "Writes more of what the flyout does to the BepInEx log: its page loading, and what it drew between peeks."
         );
         DevTools = config.Bind(
             Advanced,
             "Developer tools",
             false,
-            "F12 in the flyout, while it has the keyboard, opens the browser's developer tools. Takes effect at the next game start."
+            "Opens the browser's developer tools for the flyout's page when the game starts. Takes effect at the next game start."
         );
         MeasureCost = config.Bind(
             Advanced,
@@ -266,8 +257,6 @@ internal sealed class Settings
     internal ConfigEntry<int> FlyoutSize { get; }
 
     internal ConfigEntry<float> FlyoutOpacity { get; }
-
-    internal ConfigEntry<bool> RepressKeys { get; }
 
     internal ConfigEntry<int> Port { get; }
 

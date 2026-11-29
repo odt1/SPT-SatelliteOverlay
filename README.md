@@ -6,12 +6,12 @@ No alt-tab. No device to find and carry. Native sharpness. *Just the map.*
 
 ---
 
-## SatelliteOverlay 0.3.3 · Built for SPT 4.1.6 · Client mod
+## SatelliteOverlay 0.4.0 · Built for SPT 4.1.6 · Client mod
 
 **The short version:**
 - **Minimap**: Satellite's map in a corner of the screen. It follows you, stays north-up, and zooms itself between indoors and outdoors. Square or circle, any size, any corner.
 - **Peek**: **hold M** and the full Satellite comes up over the game *while you keep running*. Let go and it's gone.
-- **Use it**: **tap M** for the full Satellite with mouse and keyboard: search the loot, open marker cards, switch floors. **M** or **Esc** closes it.
+- **Use it**: **tap M** for the full Satellite with the mouse: open marker cards, switch floors, search the loot. Your keys work Satellite too, typing included, while the game keeps the keyboard the whole time. **M** or **Esc** closes it.
 - **Zoom on the fly**: **Numpad +** and **Numpad −** zoom the minimap, and it settles back to your zoom **10 seconds** later.
 - **Out of your way**: hidden in the inventory, the menu, the hideout, after death, and while the big map is open. Out of the raid both overlays are off for real and cost nothing.
 - **One set of map settings**: the minimap shows whatever you set in Satellite's own menu in the flyout (markers, names, loot filters, language). Set it once.
@@ -39,8 +39,7 @@ No alt-tab. No device to find and carry. Native sharpness. *Just the map.*
 | Key | What it does |
 |---|---|
 | **Hold M** | Peek: the full Satellite over the game. Movement and mouse-look keep working; let go to close it. |
-| **Tap M** | Use it: the cursor comes up and the game's controls pause. **M** or **Esc** closes it. Esc first closes whatever Satellite has open (a search, a menu, a marker card). |
-| **Click outside it** | The flyout stays up but lets clicks through, and the game has your mouse and keys back. **Tap M** to use it again, **hold M** and let go to close it. |
+| **Tap M** | Use it: the cursor comes up and the game's controls pause, and your keys work Satellite: its shortcuts (`/` search, `[` `]` floors, `;` follow, `+` `-` zoom...) and typing in its search box. **M** or **Esc** closes it; Esc first closes whatever Satellite has open (a search, its menu, a marker card), and M types an m while you're in the search box. |
 | **End** | Minimap on or off. |
 | **Numpad + / −** | Zoom the minimap in or out, **1.25×** per press. It goes back to your zoom 10 s after the last press (or at the end of the raid if you set the reset to 0). |
 
@@ -60,8 +59,7 @@ Every key can be changed in F12. The flyout key can be a mouse button too (middl
 | | Hide while the flyout is open | on | The flyout shows the same map, bigger. |
 | 2. Flyout | Flyout key | M | Hold to peek, tap to use. |
 | | Hold longer than this to peek | 200 ms | Shorter is a tap. |
-| | Size, Opacity | 85 % of the screen, 1 | Take effect at the next game start. |
-| | Keep held keys through a peek | on | Opening the flyout briefly takes the keyboard from the game; this presses the keys you hold (W, Shift...) again, so you keep moving. |
+| | Size, Opacity | 85 % of the screen, 1 | Live. |
 | 3. Advanced | Local port | 46969 | See *Under the hood*. 0 picks any free port. |
 | | Log input and focus state, Developer tools | off | For bug hunting. |
 | | Measure the cost of the minimap | off | See *Performance*. |
@@ -73,7 +71,7 @@ Every key can be changed in F12. The flyout key can be a mouse button too (middl
 - **Off the game's main thread**: the overlays are drawn by WebOverlay's own browser in its own processes. Your GPU draws them alongside the game, though, so in a GPU-bound game they cost frames.
 - **The minimap is capped at 30 fps** by default, which is plenty for a map. While it's hidden in the inventory or under the flyout it ticks over at 4 fps, so it's current the moment it's back.
 - **Measured** (Ryzen 7 9800X3D, RTX 4080 SUPER, 2560×1440, Customs at ~180 fps and fully GPU-bound, standing still): **no frame time cost the measurement could see**, at any cap (within ±0.1 ms). It takes about **1 % of the GPU** in the browser and **2 %** in Windows' compositor while it's shown. Moving costs more, since the map then pans and redraws every frame up to the cap.
-- **The flyout's one real cost**: tapping into it hands it the keyboard and closing hands it back, and the game hitches for **about 100 ms** each time it gains or loses the keyboard. Peeking never moves the keyboard, so **peeks are hitch-free**.
+- **The flyout keeps the keyboard with the game**: up to 0.3, using it handed the keyboard to the flyout and back, and the game hitched for about 100 ms each way. Since 0.4 it never does; peeks never did.
 - **Out of the raid: zero.** Both overlays are hidden for real and draw nothing.
 - **Satellite's own side**: with the map watched all raid, Satellite's reports cost the game about 0.1 ms each. Satellite says so in the log when that ever gets slow.
 - **Measure it yourself**: in a raid, switch on **Advanced → Measure the cost of the minimap**, close F12 and stand still for about three minutes. The minimap goes through hidden, parked and live at several caps, and `BepInEx/LogOutput.log` gets the frame time of each, with a summary line at the end.

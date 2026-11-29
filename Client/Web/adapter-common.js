@@ -50,6 +50,10 @@
       return answer;
     },
   };
-  const ov = window.overlay;
+  // WebOverlay's window.overlay belongs to the overlay's own document. The flyout shows Satellite in an iframe of the
+  // mod's flyout.html (the same origin), so there it is the top document's.
+  let ov = window.overlay;
+  try { if (window.top !== window && window.top.overlay) ov = window.top.overlay; } catch (e) { /* not ours: keep our own */ }
+  window.SatelliteOverlayKit.overlay = ov;
   if (ov && ov.onRequest) ov.onRequest('stats', () => JSON.stringify(window.SatelliteOverlayKit.takeStats()));
 })();

@@ -62,7 +62,7 @@ internal sealed class Minimap : IDisposable
         this.flyout = flyout;
     }
 
-    /// <summary>Creates the HUD, hidden, with Satellite loading in it. Call after the flyout's panel was created.</summary>
+    /// <summary>Creates the HUD, hidden, with Satellite loading in it.</summary>
     internal void Create()
     {
         if (hud != null)
@@ -235,8 +235,9 @@ internal sealed class Minimap : IDisposable
         if (test != null)
             return;
 
-        // The game's keys only while the game has the keyboard: typing in the flyout is not a command.
-        bool gameFront = ForegroundProbe.GameInFront;
+        // The game's keys only while the game has the keyboard, and not while the flyout is in use: its keys are the
+        // flyout's then (End moves the cursor in its search box).
+        bool gameFront = ForegroundProbe.GameInFront && (flyout == null || !flyout.InUse);
         if (Pressed(settings.ToggleKey.Value, ref toggleWasHeld, gameFront))
         {
             settings.ShowMinimap.Value = !settings.ShowMinimap.Value;
