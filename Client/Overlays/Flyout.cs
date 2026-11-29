@@ -15,11 +15,18 @@ namespace SatelliteOverlay.Client.Overlays;
 /// a window the mouse and keyboard work in.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Design A of the plan: the peek is the same panel as the interactive window. WebOverlay's Show() always takes the
-/// keyboard, so for a peek the keyboard goes straight back to the game from the overlay thread, in the Show's own
-/// answer, and ClickThroughWhenUnfocused then lets the mouse through. Unity may forget keys held across that moment;
-/// <see cref="Keys.RepressDropped"/> hands them back. Every peek is logged so the in-game test can tell whether it
-/// worked.
+/// keyboard, and the 0.1.0 spike showed what that costs a peek: Show answered 250-600 ms after the key went down,
+/// Unity dropped every held key each time, and the page opened on its last picture and then slid to the player.
+/// </para>
+/// <para>
+/// So the panel is shown once per raid, as soon as the raid is on screen, with its window shape cut to nothing
+/// (parked); the keyboard goes straight back to the game. A peek only gives the window its shape back: no Show, no
+/// focus change. Tapping for use calls Show, which takes the keyboard; closing parks the panel again and hands the
+/// keyboard to the game. Keys Unity dropped across a focus change are pressed again (<see cref="Keys.RepressDropped"/>).
+/// The panel is really hidden only when the raid ends.
+/// </para>
 /// </remarks>
 internal sealed class Flyout : IDisposable
 {
@@ -33,6 +40,9 @@ internal sealed class Flyout : IDisposable
 
     private const string Title = "Satellite";
 
+    // A zero-sized rectangle: WebOverlay turns it into an empty window region, which clips the picture and the mouse.
+    private static readonly OverlayRegion[] Nothing = { new OverlayRegion(0, 0, 0, 0) };
+
     private readonly SatelliteProxy proxy;
     private readonly Settings settings;
     private readonly ConcurrentQueue<Action> inbox = new();
@@ -43,28 +53,39 @@ internal sealed class Flyout : IDisposable
     private bool adapterAlive;
     private string adapterNote;
 
+    // Shown (by WebOverlay) for this raid, and whether its shape is the whole window.
+    private bool primed;
+    private bool live;
+    private float visibleSince = -1f;
+
+    // The key that closed the flyout is still down: it isn't a new press until it has been let go.
+    private bool waitRelease;
+
     // Interactive: the keyboard has been seen in the panel since the tap. Until then the game being in front is the
     // Show still on its way, not a click outside.
     private bool panelSeenInFront;
     private float interactiveAt;
 
-    // Read and written by the overlay thread in the peek's Show answer.
-    private volatile bool peekWantsGame;
-    private volatile int refocusTicks;
+    // Whether the page itself has the keyboard, as its adapter reports. Until it is clicked, the panel's window holds
+    // the keyboard and WebOverlay hands the mod every key through KeyPressed.
+    private bool pageFocused;
+
+    // Set by the overlay thread in Show's answer, right after the panel took the keyboard.
+    private volatile bool showWantsGame;
     private volatile bool refocusDone;
     private volatile bool refocusOk;
+    private volatile int refocusTicks;
     private volatile string showOutcome;
+    private int showTicks;
 
-    // The peek being logged.
-    private int peekNumber;
-    private int peekShowTicks;
-    private int peekFrame;
-    private string heldAtPeek;
-    private string unityAtPeek;
-    private bool peekReported;
-    private bool unityLostFocus;
+    // Pressing again the keys Unity dropped when the panel had the keyboard for a moment.
+    private float repressUntil = -1f;
+    private int repressFrame;
+    private string repressWhy;
     private readonly HashSet<KeyCode> repressed = new();
     private float panelFrontSince = -1f;
+
+    private int peekNumber;
 
     internal Flyout(SatelliteProxy proxy, Settings settings)
     {
@@ -119,6 +140,7 @@ internal sealed class Flyout : IDisposable
             inbox.Enqueue(() => Diag($"panel visible={visible}"));
         created.PageLoaded += () => inbox.Enqueue(() => Diag("page loaded"));
         PostConfig();
+        created.Post("state", "parked", PostOptions.Retain);
         created.Navigate(proxy.PageUrl("panel"));
         created.Hide();
         Plugin.Log.LogInfo($"flyout created, {width}x{height}, loading {proxy.PageUrl("panel")}");
@@ -140,23 +162,39 @@ internal sealed class Flyout : IDisposable
 
         float now = Time.unscaledTime;
         KeyboardShortcut key = settings.FlyoutKey.Value;
+        if (waitRelease && !Keys.Held(key.MainKey))
+            waitRelease = false;
         // Another program in front: whatever the keys do there is not meant for the game.
-        bool held = ForegroundProbe.OursInFront && Keys.Held(key, keyWasHeld);
+        bool held = !waitRelease && ForegroundProbe.OursInFront && Keys.Held(key, keyWasHeld);
         bool pressed = held && !keyWasHeld;
         bool released = !held && keyWasHeld;
         keyWasHeld = held;
 
-        if (mode != Mode.Hidden && !RaidState.GameplayVisible)
+        if (!RaidState.InRaid)
         {
-            Close("the raid is no longer on screen");
+            if (primed)
+                TakeDown("out of the raid");
+            visibleSince = -1f;
             return;
         }
+
+        bool visible = RaidState.GameplayVisible;
+        if (visible && visibleSince < 0f)
+            visibleSince = now;
+        if (mode != Mode.Hidden && !visible)
+            Close("the raid is no longer on screen");
+        // Shown once, with nothing of it on screen, as soon as the raid is: at a moment no key is held if there is one
+        // in the first few seconds, so the keyboard's trip to the panel and back goes unnoticed.
+        if (!primed && visible && (Keys.PhysicallyHeld().Count == 0 || now - visibleSince > 3f))
+            Prime(false, "the raid is on screen");
+
+        AfterRefocus(now);
 
         float tap = settings.HoldThreshold.Value / 1000f;
         switch (mode)
         {
             case Mode.Hidden:
-                if (pressed && RaidState.GameplayVisible)
+                if (pressed && visible)
                 {
                     pressedAt = now;
                     Peek();
@@ -164,7 +202,6 @@ internal sealed class Flyout : IDisposable
 
                 break;
             case Mode.PeekHeld:
-                WatchPeek(now);
                 if (released)
                 {
                     if (now - pressedAt < tap)
@@ -189,7 +226,7 @@ internal sealed class Flyout : IDisposable
 
                 break;
             case Mode.Interactive:
-                // The page sees keyboard keys itself; a mouse button as the flyout key never reaches it.
+                // A mouse button as the flyout key never reaches the page or the panel's window.
                 if (pressed && Keys.TryGet(key.MainKey, out Keys.Key k) && k.Code == null)
                 {
                     Close("flyout key (mouse button)");
@@ -211,105 +248,79 @@ internal sealed class Flyout : IDisposable
                 break;
         }
 
+        KeepKeyboardWithGame(now);
+        RunRepress(now);
         GameInputBlocker.Blocked = mode == Mode.Interactive && ForegroundProbe.OverlayInFront;
     }
 
-    internal void OnApplicationFocus(bool focused)
-    {
-        if (mode == Mode.PeekHeld && !focused)
-            unityLostFocus = true;
+    internal void OnApplicationFocus(bool focused) =>
         Diag($"unity focus={focused} mode={mode} frame={Time.frameCount}");
-    }
 
-    private void Peek()
+    /// <summary>Shows the panel for this raid and gives the keyboard straight back to the game.</summary>
+    private void Prime(bool liveNow, string why)
     {
-        mode = Mode.PeekHeld;
-        peekNumber++;
-        peekFrame = Time.frameCount;
-        peekShowTicks = Environment.TickCount;
-        heldAtPeek = string.Join(",", Keys.PhysicallyHeld());
-        unityAtPeek = string.Join(",", Keys.UnityHeld());
-        peekReported = false;
-        unityLostFocus = false;
-        repressed.Clear();
+        primed = true;
+        SetLive(liveNow);
+        showWantsGame = true;
         refocusDone = false;
-        refocusOk = false;
         showOutcome = null;
-        panelFrontSince = -1f;
-        peekWantsGame = true;
-        int number = peekNumber;
+        showTicks = Environment.TickCount;
         panel.Show(outcome =>
         {
             // The overlay thread, right after the panel took the foreground: hand it straight back.
             showOutcome = outcome.ToString();
-            if (peekWantsGame && number == peekNumber)
+            if (showWantsGame)
             {
                 refocusOk = ForegroundProbe.FocusGame();
                 refocusTicks = Environment.TickCount;
                 refocusDone = true;
             }
         });
+        Plugin.Log.LogInfo(
+            $"flyout shown for the raid, {(liveNow ? "on screen" : "parked")} ({why})"
+        );
     }
 
-    /// <summary>The peek's first frames: hands back keys Unity dropped, retakes the keyboard if it stuck in the panel, logs.</summary>
-    private void WatchPeek(float now)
+    private void AfterRefocus(float now)
     {
         if (!refocusDone)
             return;
-        int frames = Time.frameCount - peekFrame;
-        int sinceRefocus = Environment.TickCount - refocusTicks;
-        if (settings.RepressKeys.Value && sinceRefocus < 500 && frames >= 2)
-        {
-            List<KeyCode> again = Keys.RepressDropped(ExceptKeys(), repressed);
-            if (again.Count > 0)
-                Diag(
-                    $"peek {peekNumber}: pressed again {string.Join(",", again)} (frame +{frames}, {sinceRefocus} ms after the refocus)",
-                    always: true
-                );
-        }
-
-        // The keyboard should be the game's again; if the panel kept it, take it back once more.
-        if (ForegroundProbe.OverlayInFront)
-        {
-            if (panelFrontSince < 0f)
-                panelFrontSince = now;
-            else if (now - panelFrontSince > 0.15f)
-            {
-                bool ok = ForegroundProbe.FocusGame();
-                Plugin.Log.LogWarning(
-                    $"peek {peekNumber}: the panel still had the keyboard; refocused the game again ({ok})."
-                );
-                panelFrontSince = now;
-            }
-        }
-        else
-            panelFrontSince = -1f;
-
-        if (!peekReported && frames >= 6)
-        {
-            peekReported = true;
-            Plugin.Log.LogInfo(
-                $"peek {peekNumber}: show={showOutcome} refocus={(refocusOk ? "ok" : "FAILED")} after {refocusTicks - peekShowTicks} ms;"
-                    + $" unity lost focus={unityLostFocus}; held at the peek [{heldAtPeek}] unity had [{unityAtPeek}];"
-                    + $" now held [{string.Join(",", Keys.PhysicallyHeld())}] unity has [{string.Join(",", Keys.UnityHeld())}];"
-                    + $" pressed again [{string.Join(",", repressed)}]; game in front={ForegroundProbe.GameInFront}"
-            );
-        }
+        refocusDone = false;
+        Plugin.Log.LogInfo(
+            $"flyout: show={showOutcome}, keyboard back to the game {(refocusOk ? "ok" : "FAILED")} after {refocusTicks - showTicks} ms"
+        );
+        StartRepress(now, "the flyout was shown");
     }
 
-    private ICollection<KeyCode> ExceptKeys()
+    private void Peek()
     {
-        KeyboardShortcut key = settings.FlyoutKey.Value;
-        var except = new HashSet<KeyCode>(key.Modifiers) { key.MainKey };
-        return except;
+        mode = Mode.PeekHeld;
+        peekNumber++;
+        if (!primed)
+            Prime(true, "peek before the raid was on screen");
+        else
+            SetLive(true);
+        int number = peekNumber;
+        panel.Request(
+            "stats",
+            "",
+            answer =>
+                inbox.Enqueue(() =>
+                    Plugin.Log.LogInfo(
+                        $"peek {number}: page since the last peek {answer ?? "(no answer)"}"
+                    )
+                )
+        );
     }
 
     private void Interact(string why)
     {
         mode = Mode.Interactive;
-        peekWantsGame = false;
+        showWantsGame = false;
         panelSeenInFront = false;
+        pageFocused = false;
         interactiveAt = Time.unscaledTime;
+        SetLive(true);
         panel.Show();
         Plugin.Log.LogInfo($"flyout interactive ({why})");
     }
@@ -318,6 +329,7 @@ internal sealed class Flyout : IDisposable
     {
         mode = Mode.PeekLatched;
         pressedAt = -1f;
+        pageFocused = false;
         GameInputBlocker.Blocked = false;
         Plugin.Log.LogInfo(
             "flyout latched: the game has the keyboard, the flyout stays up click-through"
@@ -330,11 +342,106 @@ internal sealed class Flyout : IDisposable
             return;
         Mode was = mode;
         mode = Mode.Hidden;
-        peekWantsGame = false;
+        showWantsGame = false;
+        pressedAt = -1f;
+        pageFocused = false;
+        GameInputBlocker.Blocked = false;
+        SetLive(false);
+        if (was == Mode.Interactive)
+        {
+            // The press that closed it is not the start of the next peek.
+            waitRelease = true;
+            if (ForegroundProbe.OverlayInFront)
+            {
+                bool ok = ForegroundProbe.FocusGame();
+                if (!ok)
+                    Plugin.Log.LogWarning("flyout: could not give the keyboard back to the game");
+                StartRepress(Time.unscaledTime, "the flyout was closed");
+            }
+        }
+
+        Plugin.Log.LogInfo($"flyout closed from {was} ({why})");
+    }
+
+    /// <summary>The raid is over: the panel is hidden for real, and shown again in the next raid.</summary>
+    private void TakeDown(string why)
+    {
+        mode = Mode.Hidden;
+        primed = false;
+        showWantsGame = false;
         pressedAt = -1f;
         GameInputBlocker.Blocked = false;
-        panel?.Hide();
-        Plugin.Log.LogInfo($"flyout closed from {was} ({why})");
+        SetLive(false);
+        panel.Hide();
+        Plugin.Log.LogInfo($"flyout hidden ({why})");
+    }
+
+    private void SetLive(bool on)
+    {
+        if (live == on)
+            return;
+        live = on;
+        panel.SetShape(on ? null : Nothing);
+        panel.Post("state", on ? "live" : "parked", PostOptions.Retain);
+    }
+
+    // Only Interactive may keep the keyboard in the panel. Anything else holding it there for more than a moment
+    // (a Show whose answer was lost, a stray click) would leave the player unable to move.
+    private void KeepKeyboardWithGame(float now)
+    {
+        if (mode == Mode.Interactive || !primed || !ForegroundProbe.OverlayInFront)
+        {
+            panelFrontSince = -1f;
+            return;
+        }
+
+        if (panelFrontSince < 0f)
+            panelFrontSince = now;
+        else if (now - panelFrontSince > 0.15f)
+        {
+            bool ok = ForegroundProbe.FocusGame();
+            Plugin.Log.LogWarning(
+                $"flyout: the panel had the keyboard outside use; gave it back to the game ({ok})."
+            );
+            panelFrontSince = now;
+            StartRepress(now, "the panel had the keyboard");
+        }
+    }
+
+    private void StartRepress(float now, string why)
+    {
+        repressUntil = now + 0.5f;
+        repressFrame = Time.frameCount;
+        repressWhy = why;
+        repressed.Clear();
+    }
+
+    private void RunRepress(float now)
+    {
+        if (repressUntil < 0f)
+            return;
+        if (now > repressUntil)
+        {
+            repressUntil = -1f;
+            return;
+        }
+
+        if (!settings.RepressKeys.Value || mode == Mode.Interactive || !ForegroundProbe.GameInFront)
+            return;
+        int frames = Time.frameCount - repressFrame;
+        if (frames < 2)
+            return;
+        List<KeyCode> again = Keys.RepressDropped(ExceptKeys(), repressed);
+        if (again.Count > 0)
+            Plugin.Log.LogInfo(
+                $"flyout: pressed {string.Join(",", again)} again for the game ({repressWhy}; frame +{frames})"
+            );
+    }
+
+    private ICollection<KeyCode> ExceptKeys()
+    {
+        KeyboardShortcut key = settings.FlyoutKey.Value;
+        return new HashSet<KeyCode>(key.Modifiers) { key.MainKey, KeyCode.Escape };
     }
 
     private void OnPage(string payload)
@@ -358,30 +465,64 @@ internal sealed class Flyout : IDisposable
             return;
         }
 
-        if (payload == "close" && mode == Mode.Interactive)
-            Close("page: flyout key or Esc");
+        switch (payload)
+        {
+            case "focus":
+                pageFocused = true;
+                Diag("page has the keyboard");
+                break;
+            case "blur":
+                pageFocused = false;
+                Diag("page lost the keyboard");
+                break;
+            case "close" when mode == Mode.Interactive:
+                Close("page: flyout key or Esc");
+                break;
+        }
     }
 
+    /// <summary>
+    /// A key the panel's window heard: every key while the window itself holds the keyboard (before the page is
+    /// clicked), and only keys that type nothing while the page does.
+    /// </summary>
     private void OnKey(int vk)
     {
-        // Without the adapter nothing in the page closes the flyout; Esc still does.
-        if (vk == 0x1B && mode == Mode.Interactive && !adapterAlive)
-            Close("Esc (no adapter in the page)");
+        Diag($"key {vk:X2} mode={mode} pageFocused={pageFocused}");
+        if (mode != Mode.Interactive || (adapterAlive && pageFocused))
+            return;
+        KeyboardShortcut key = settings.FlyoutKey.Value;
+        if (vk == 0x1B)
+            Close("Esc");
+        else if (Keys.TryGet(key.MainKey, out Keys.Key main) && main.Vk == vk && ModifiersHeld(key))
+            Close("flyout key");
+    }
+
+    private static bool ModifiersHeld(KeyboardShortcut key)
+    {
+        foreach (KeyCode modifier in key.Modifiers)
+        {
+            if (!Keys.Held(modifier))
+                return false;
+        }
+
+        return true;
     }
 
     private void OnFailed(IWebOverlay failed)
     {
         Plugin.Log.LogWarning($"flyout failed: {failed.Failure}: {failed.FailureMessage}");
         mode = Mode.Hidden;
+        primed = false;
+        live = false;
         GameInputBlocker.Blocked = false;
         if (ReferenceEquals(panel, failed))
             panel = null;
         failed.Dispose();
     }
 
-    private void Diag(string message, bool always = false)
+    private void Diag(string message)
     {
-        if (always || settings.LogInput.Value)
+        if (settings.LogInput.Value)
             Plugin.Log.LogInfo("flyout: " + message);
     }
 
