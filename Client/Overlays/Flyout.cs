@@ -27,8 +27,13 @@ namespace SatelliteOverlay.Client.Overlays;
 /// <para>
 /// A peek lets the mouse through (<see cref="ClickThrough"/>), so the player can turn and shoot. Tapped, the flyout
 /// takes the mouse, the game frees its cursor (<see cref="CursorRequest"/>) and hears none of its own controls
-/// (<see cref="GameInputBlocker"/>), and the keys pressed go to the page instead: Satellite's shortcuts, the flyout key
-/// and Esc to close it, and typing for its search (adapter-panel.js).
+/// (<see cref="GameInputBlocker"/>), and the keys pressed go to the page instead: Satellite's shortcuts, Esc, and typing
+/// for its search (adapter-panel.js). The flyout key closes it, unless the page says a text field has the focus.
+/// </para>
+/// <para>
+/// The browser asks for the keyboard on every click in the page, and would get it from the game (WebOverlay's thread
+/// shares the game's keyboard focus); <see cref="FocusShield"/> refuses that, and gives the keyboard back should it get
+/// there anyway.
 /// </para>
 /// </remarks>
 internal sealed class Flyout : IDisposable
@@ -65,11 +70,15 @@ internal sealed class Flyout : IDisposable
     private float shownAt;
     private float clickThroughAskedAt;
     private bool clickThroughWarned;
+    private IntPtr guardedWindow;
 
     // The flyout's box in the HUD's pixels, and the game picture it was laid out for.
     private OverlayRegion[] box = Nothing;
     private int laidOutWidth;
     private int laidOutHeight;
+
+    // The page has a text field focused: the flyout key types there instead of closing (adapter-panel.js).
+    private bool pageTyping;
 
     private string adapterNote;
     private bool devToolsOpened;
@@ -128,6 +137,10 @@ internal sealed class Flyout : IDisposable
         created.Navigate(proxy.AssetUrl("flyout.html"));
         created.Hide();
         Plugin.Log.LogInfo($"flyout created, loading {proxy.AssetUrl("flyout.html")}");
+        KeyCode flyoutKey = settings.FlyoutKey.Value.MainKey;
+        Plugin.Log.LogInfo(
+            $"flyout: {Keys.Relayed.Count} keys go to the page while it is in use; the flyout key is {Keys.CodeOf(flyoutKey) ?? (Keys.IsMouse(flyoutKey) ? "a mouse button" : flyoutKey + ", which the page can't see")}"
+        );
     }
 
     internal void PostConfig() => hud?.Post("config", ConfigJson(), PostOptions.Retain);
@@ -194,7 +207,17 @@ internal sealed class Flyout : IDisposable
         if (Screen.width != laidOutWidth || Screen.height != laidOutHeight)
             Layout();
         if (shownForRaid)
+        {
             KeepClickThrough(now);
+            IntPtr window = clickThrough.Window;
+            if (window != IntPtr.Zero && window != guardedWindow)
+            {
+                guardedWindow = window;
+                FocusShield.Guard(window);
+            }
+
+            FocusShield.Watch();
+        }
 
         switch (mode)
         {
@@ -218,11 +241,11 @@ internal sealed class Flyout : IDisposable
 
                 break;
             case Mode.Interactive:
-                // A mouse button as the flyout key closes it here; a keyboard key goes to the page, which closes the
-                // flyout unless something there is typed into.
-                if (pressed && Keys.TryGet(key.MainKey, out Keys.Key main) && main.Code == null)
+                // The flyout key closes it, unless it is a keyboard key and the page has a text field focused: then
+                // it goes to the page with the other keys and types there.
+                if (pressed && (Keys.IsMouse(key.MainKey) || !pageTyping))
                 {
-                    Close("flyout key (mouse button)");
+                    Close("flyout key");
                     break;
                 }
 
@@ -290,6 +313,7 @@ internal sealed class Flyout : IDisposable
     private void Interact()
     {
         mode = Mode.Interactive;
+        pageTyping = false;
         SetLive(true);
         clickThrough.Want(false);
         CursorRequest.Want(true);
@@ -313,7 +337,9 @@ internal sealed class Flyout : IDisposable
             clickThrough.Want(true);
         }
 
+        pageTyping = false;
         SetLive(false);
+        FocusShield.Watch();
         Plugin.Log.LogInfo($"flyout closed from {was} ({why})");
     }
 
@@ -422,8 +448,12 @@ internal sealed class Flyout : IDisposable
             return;
         }
 
-        if (payload == "close" && mode == Mode.Interactive)
-            Close("page: flyout key or Esc");
+        if (payload == "typing")
+            pageTyping = true;
+        else if (payload == "not typing")
+            pageTyping = false;
+        else if (payload == "close" && mode == Mode.Interactive)
+            Close("page: Esc or the flyout key");
     }
 
     private void OnPageLoaded()
@@ -446,6 +476,8 @@ internal sealed class Flyout : IDisposable
         live = null;
         GameInputBlocker.Blocked = false;
         clickThrough.Forget();
+        FocusShield.Forget();
+        guardedWindow = IntPtr.Zero;
         if (ReferenceEquals(hud, failed))
             hud = null;
         failed.Dispose();
@@ -460,6 +492,7 @@ internal sealed class Flyout : IDisposable
     public void Dispose()
     {
         GameInputBlocker.Blocked = false;
+        FocusShield.Remove();
         hud?.Dispose();
         hud = null;
     }

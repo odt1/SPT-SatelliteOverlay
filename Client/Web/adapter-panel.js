@@ -2,7 +2,8 @@
 // adapter-common.js. The flyout is a glass HUD (the mod's flyout.html) with this page in an iframe. It takes the
 // mouse and never the keyboard: the game keeps the keyboard, and while the flyout is in use the mod sends the keys
 // pressed here. They become key events Satellite handles as its own, and what they type goes into the text field the
-// mouse put the focus in. The flyout key and Esc are caught first and close the flyout.
+// mouse put the focus in. The mod closes the flyout on its key unless this page says a text field has the focus; Esc
+// is Satellite's while it has something to close, and then closes the flyout.
 (() => {
   'use strict';
   const cfg = window.SatelliteOverlay || {};
@@ -24,6 +25,18 @@
     // put away: the next use starts with nothing typed into, so the flyout key closes it again
     if (parked && typing(document.activeElement)) document.activeElement.blur();
   }
+
+  // The mod is told whether a text field has the focus, so the flyout key types there instead of closing.
+  let typingNow = false;
+  const updateTyping = () => {
+    const now = !!typing(document.activeElement);
+    if (now === typingNow) return;
+    typingNow = now;
+    send(now ? 'typing' : 'not typing');
+  };
+  document.addEventListener('focusin', updateTyping, true);
+  // during focusout the field is still the active element
+  document.addEventListener('focusout', () => setTimeout(updateTyping, 0), true);
 
   window.addEventListener('keydown', (e) => {
     if (typing(e.target)) return;

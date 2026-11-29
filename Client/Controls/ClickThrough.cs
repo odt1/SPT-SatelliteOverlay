@@ -20,12 +20,15 @@ namespace SatelliteOverlay.Client.Controls;
 /// <para>
 /// The window belongs to WebOverlay's thread, and changing its style sends it messages and waits for the answer, so
 /// the change is made on a worker thread: the game's main thread never waits for the overlay's. The window is found by
-/// its class and title among this process's windows (WebOverlay names a window after its overlay).
+/// its class and title among this process's windows (WebOverlay names a window after its overlay). The class is
+/// WebOverlayWindow for a composed HUD like this one; WebOverlayHudWindow is only the chroma-key fallback's, and 0.4.0
+/// looked for that one alone, so it never found the window and every peek took the mouse.
 /// </para>
 /// </remarks>
 internal sealed class ClickThrough
 {
-    private const string HudClass = "WebOverlayHudWindow";
+    // OverlayWindow.cs: WindowClassName for composed HUDs and panels, HudWindowClassName for chroma-key HUDs.
+    private static readonly string[] Classes = { "WebOverlayWindow", "WebOverlayHudWindow" };
 
     private readonly string title;
     private readonly object gate = new();
@@ -35,6 +38,16 @@ internal sealed class ClickThrough
     private bool working;
 
     internal ClickThrough(string title) => this.title = title;
+
+    /// <summary>The overlay's window once found, else zero. Read from any thread.</summary>
+    internal IntPtr Window
+    {
+        get
+        {
+            lock (gate)
+                return window;
+        }
+    }
 
     /// <summary>Whether the window was found and has the style last asked for.</summary>
     internal bool Settled
@@ -125,7 +138,7 @@ internal sealed class ClickThrough
                     return true;
                 var name = new StringBuilder(64);
                 GetClassName(hwnd, name, name.Capacity);
-                if (name.ToString() != HudClass)
+                if (Array.IndexOf(Classes, name.ToString()) < 0)
                     return true;
                 // InternalGetWindowText sends the window nothing; one character of room more than the title, so a
                 // longer title doesn't match by being cut

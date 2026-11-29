@@ -33,7 +33,7 @@ internal static class Keys
 
     // The keyboard keys the flyout passes to the page while it is in use: all with a KeyboardEvent.code but the
     // modifiers (sent as flags with each key) and Caps Lock.
-    private static readonly List<Key> RelayedKeys = new();
+    private static readonly List<Key> RelayedKeys = RelayedFrom(Table);
 
     private static Dictionary<KeyCode, Key> Build()
     {
@@ -94,16 +94,25 @@ internal static class Keys
         return table;
     }
 
-    static Keys()
+    private static List<Key> RelayedFrom(Dictionary<KeyCode, Key> table)
     {
-        foreach (Key key in Table.Values)
+        var relayed = new List<Key>();
+        foreach (Key key in table.Values)
         {
             if (key.Code != null && key.Unity != KeyCode.CapsLock && !IsModifier(key.Unity))
-                RelayedKeys.Add(key);
+                relayed.Add(key);
         }
+
+        return relayed;
     }
 
     internal static IReadOnlyList<Key> Relayed => RelayedKeys;
+
+    /// <summary>A mouse button: it has no KeyboardEvent.code, so the page never sees it.</summary>
+    internal static bool IsMouse(KeyCode unity) => unity >= KeyCode.Mouse0 && unity <= KeyCode.Mouse6;
+
+    /// <summary>The page's name of the key, or null for a mouse button and keys outside the table.</summary>
+    internal static string CodeOf(KeyCode unity) => Table.TryGetValue(unity, out Key key) ? key.Code : null;
 
     internal static bool IsModifier(KeyCode unity) =>
         unity is KeyCode.LeftShift or KeyCode.RightShift or KeyCode.LeftControl or KeyCode.RightControl

@@ -19,6 +19,9 @@ internal sealed class CursorRequest : InputNode
 {
     private static CursorRequest node;
     private static bool unavailable;
+
+    // The global flag was raised for want of a tree: it must be lowered the same way, or the cursor stays free.
+    private static bool globalRaised;
     private bool wanted;
 
     internal static void Want(bool on)
@@ -36,8 +39,8 @@ internal sealed class CursorRequest : InputNode
                 InputTree tree = GameObject.Find("___Input")?.GetComponent<InputTree>();
                 if (tree == null)
                 {
-                    if (on)
-                        ThroughGlobalEvent(true);
+                    if (on || globalRaised)
+                        ThroughGlobalEvent(on);
                     return;
                 }
 
@@ -48,6 +51,8 @@ internal sealed class CursorRequest : InputNode
             }
 
             node.wanted = on;
+            if (!on && globalRaised)
+                ThroughGlobalEvent(false);
         }
         catch (Exception error)
         {
@@ -64,6 +69,7 @@ internal sealed class CursorRequest : InputNode
         try
         {
             GlobalEventsController.Instance.CreateCommonEvent<ToggleShowInGameCursorEvent>().Invoke(on);
+            globalRaised = on;
         }
         catch (Exception error)
         {
