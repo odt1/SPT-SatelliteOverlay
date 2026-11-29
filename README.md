@@ -21,7 +21,7 @@ No alt-tab. No device to find and carry. Native sharpness. *Just the map.*
 ## Requirements
 
 - **SPT 4.1.x**.
-- **[Satellite](https://github.com/mrfums/satellite) 1.1**, client and server parts. This mod only shows it; Satellite does all the work.
+- **[Satellite](https://github.com/mrfums/satellite) 1.1** (tested with 1.1.0 beta 7), client and server parts. This mod only shows it; Satellite does all the work.
 - **[Anvil-WebOverlay](https://github.com/maschine34675/WebOverlay) 1.12.0** or newer, the library that draws web pages over the game.
 - **Borderless or windowed mode**. In exclusive fullscreen a window over the game would minimise it, so WebOverlay refuses to show anything.
 - **The WebView2 runtime**, already on current Windows 10/11 and on any PC that has run the SPT launcher.
