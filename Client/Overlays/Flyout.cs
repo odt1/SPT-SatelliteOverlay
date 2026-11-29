@@ -28,7 +28,8 @@ namespace SatelliteOverlay.Client.Overlays;
 /// A peek lets the mouse through (<see cref="ClickThrough"/>), so the player can turn and shoot. Tapped, the flyout
 /// takes the mouse, the game frees its cursor (<see cref="CursorRequest"/>) and hears none of its own controls
 /// (<see cref="GameInputBlocker"/>), and the keys pressed go to the page instead: Satellite's shortcuts, Esc, and typing
-/// for its search (adapter-panel.js). The flyout key closes it, unless the page says a text field has the focus.
+/// for its search (adapter-panel.js). The flyout key closes it, unless the page says a text field has the focus; Tab
+/// always does, and the game doesn't hear that Tab.
 /// </para>
 /// <para>
 /// The browser asks for the keyboard on every click in the page, and would get it from the game (WebOverlay's thread
@@ -63,6 +64,9 @@ internal sealed class Flyout : IDisposable
 
     // The key that closed the flyout is still down: it isn't a new press until it has been let go.
     private bool waitRelease;
+
+    // Tab closed the flyout and is still down: the game doesn't hear it, or it would open the inventory as well.
+    private bool tabClosed;
 
     // Shown (by WebOverlay) for this raid, and whether its shape is the box; null until a shape was set.
     private bool shownForRaid;
@@ -253,12 +257,30 @@ internal sealed class Flyout : IDisposable
                     break;
                 }
 
+                // Tab, the game's way out of its screens, closes it too, even from a text field. Alt+Tab is Windows'.
+                if (TabPressed())
+                {
+                    tabClosed = true;
+                    Close("Tab");
+                    break;
+                }
+
                 RelayKeys();
                 break;
         }
 
-        GameInputBlocker.Blocked = mode == Mode.Interactive;
+        if (tabClosed && !Input.GetKey(KeyCode.Tab))
+            tabClosed = false;
+        GameInputBlocker.Blocked = mode == Mode.Interactive || tabClosed;
     }
+
+    private static bool TabPressed() =>
+        Input.GetKeyDown(KeyCode.Tab)
+        && ForegroundProbe.GameInFront
+        && !Input.GetKey(KeyCode.LeftAlt)
+        && !Input.GetKey(KeyCode.RightAlt)
+        && !Input.GetKey(KeyCode.LeftControl)
+        && !Input.GetKey(KeyCode.RightControl);
 
     /// <summary>Shown once per raid, parked: WebOverlay never gives a HUD the keyboard, so this costs the game nothing.</summary>
     private void ShowForRaid(float now)

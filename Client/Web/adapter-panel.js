@@ -2,8 +2,8 @@
 // adapter-common.js. The flyout is a glass HUD (the mod's flyout.html) with this page in an iframe. It takes the
 // mouse and never the keyboard: the game keeps the keyboard, and while the flyout is in use the mod sends the keys
 // pressed here. They become key events Satellite handles as its own, and what they type goes into the text field the
-// mouse put the focus in. The mod closes the flyout on its key unless this page says a text field has the focus; Esc
-// is Satellite's while it has something to close, and then closes the flyout.
+// mouse put the focus in. The mod closes the flyout on its key unless this page says a text field has the focus, and
+// on Tab; Esc is Satellite's while it has something to close, and then closes the flyout.
 (() => {
   'use strict';
   const cfg = window.SatelliteOverlay || {};
@@ -11,6 +11,10 @@
   const ov = (kit && kit.overlay) || window.overlay;
   let key = cfg.key || { code: 'KeyM', ctrl: false, shift: false, alt: false };
   const send = (what) => { if (ov && ov.send) ov.send('flyout', what); };
+
+  // Satellite's fullscreen fills the flyout's whole window, which is cut down to the box, so its interface ends up
+  // off the visible part. With no fullscreen in the browser Satellite hides its button, and F does nothing.
+  try { delete Element.prototype.requestFullscreen; } catch (e) { /* the button stays */ }
 
   // Between uses the flyout stays up with nothing of it on screen; Satellite keeps drawing there a few times a second
   // (adapter-common.js), so a peek opens on where the player is now.

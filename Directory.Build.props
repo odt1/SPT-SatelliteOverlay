@@ -10,7 +10,7 @@
     <ModName>SatelliteOverlay</ModName>
     <ModAuthor>ODT</ModAuthor>
     <ModGuid>com.odt.satelliteoverlay</ModGuid>
-    <Version>0.4.3</Version>
+    <Version>0.4.4</Version>
     <ModLicense>MIT</ModLicense>
   </PropertyGroup>
 </Project>

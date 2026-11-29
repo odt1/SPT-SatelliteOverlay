@@ -6,12 +6,12 @@ No alt-tab. No device to find and carry. Native sharpness. *Just the map.*
 
 ---
 
-## SatelliteOverlay 0.4.3 · Built for SPT 4.1.6 · Client mod
+## SatelliteOverlay 0.4.4 · Built for SPT 4.1.6 · Client mod
 
 **The short version:**
 - **Minimap**: Satellite's map in a corner of the screen. It follows you, stays north-up, and zooms itself between indoors and outdoors. Square or circle, any size, any corner.
 - **Peek**: **hold M** and the full Satellite comes up over the game *while you keep running*. Let go and it's gone.
-- **Use it**: **tap M** for the full Satellite with the mouse: open marker cards, switch floors, search the loot. Your keys work Satellite too, typing included, while the game keeps the keyboard the whole time. **M** or **Esc** closes it.
+- **Use it**: **tap M** for the full Satellite with the mouse: open marker cards, switch floors, search the loot. Your keys work Satellite too, typing included, while the game keeps the keyboard the whole time. **M**, **Esc** or **Tab** closes it.
 - **Zoom on the fly**: **Numpad +** and **Numpad −** zoom the minimap, and it settles back to your zoom **10 seconds** later.
 - **Out of your way**: hidden in the inventory, the menu, the hideout, after death, and while the big map is open. Out of the raid both overlays are off for real and cost nothing.
 - **One set of map settings**: the minimap shows whatever you set in Satellite's own menu in the flyout (markers, names, loot filters, language). Set it once.
@@ -39,7 +39,7 @@ No alt-tab. No device to find and carry. Native sharpness. *Just the map.*
 | Key | What it does |
 |---|---|
 | **Hold M** | Peek: the full Satellite over the game. Movement and mouse-look keep working; let go to close it. |
-| **Tap M** | Use it: the cursor comes up and the game's controls pause, and your keys work Satellite: its shortcuts (`/` search, `[` `]` floors, `;` follow, `+` `-` zoom...) and typing in its search box. **M** or **Esc** closes it; Esc first closes whatever Satellite has open (a search, its menu, a marker card), and M types an m while you're in the search box. |
+| **Tap M** | Use it: the cursor comes up and the game's controls pause, and your keys work Satellite: its shortcuts (`/` search, `[` `]` floors, `;` follow, `+` `-` zoom...) and typing in its search box. **M**, **Esc** or **Tab** closes it; Esc first closes whatever Satellite has open (a search, its menu, a marker card), M types an m while you're in the search box, and Tab always closes it without opening your inventory. Satellite's fullscreen button isn't there in the flyout: there it would push Satellite's interface off the box. |
 | **End** | Minimap on or off. |
 | **Numpad + / −** | Zoom the minimap in or out, **1.25×** per press. It goes back to your zoom 10 s after the last press (or at the end of the raid if you set the reset to 0). |
 
