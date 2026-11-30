@@ -429,8 +429,100 @@ check('flyout: Satellite reloading itself', async ({ context }) => {
   await page.sat.evaluate(() => location.reload());
   await page.waitForFunction(() => window.__test.sent.some((m) => m.startsWith('flyout:hello')), { timeout: 15000 });
   await wait(500);
-  const counts = await page.evaluate(() => ['keys', 'state', 'config', 'drawing'].map((c) => window.__test.count(c)));
-  expect(json(counts) === json([1, 1, 1, 1]), "the old page's handlers live on (keys, state, config, drawing): " + json(counts));
+  const counts = await page.evaluate(() => ['keys', 'state', 'config', 'drawing', 'floor'].map((c) => window.__test.count(c)));
+  expect(json(counts) === json([1, 1, 1, 1, 1]), "the old page's handlers live on (keys, state, config, drawing, floor): " + json(counts));
+  noPageErrors(page);
+});
+
+// The test host has no maps (Satellite's api/maps answers 404), so no building's floors show: these checks see which
+// of Satellite's floor controls the adapter presses, not the floor drawn.
+check("flyout: floor keys press Satellite's floor arrows, and their floor goes when put away", async ({ context }) => {
+  const page = await openFlyout(context);
+  const pressed = () => page.sat.evaluate(() => window.__floor.splice(0));
+  await page.sat.evaluate(() => {
+    window.__floor = [];
+    for (const id of ['floorUp', 'floorDown', 'floorText']) {
+      const el = document.getElementById(id);
+      // (an arrow is disabled while there's no floor that way; with no map there's no telling)
+      el.disabled = false;
+      el.addEventListener('click', (e) => window.__floor.push(id + (e.isTrusted ? ' by the player' : '')));
+    }
+  });
+  await post(page, 'floor', 'up');
+  await post(page, 'floor', 'down');
+  let got = await pressed();
+  expect(json(got) === json(['floorUp', 'floorDown']), 'the floor keys pressed ' + json(got));
+  await post(page, 'state', 'parked');
+  await wait(100);
+  got = await pressed();
+  expect(json(got) === json(['floorText']), "put away after the floor keys, Satellite's own floor was not asked back: " + json(got));
+  await post(page, 'state', 'live');
+  await post(page, 'state', 'parked');
+  await wait(100);
+  got = await pressed();
+  expect(got.length === 0, 'put away again without the floor keys: ' + json(got));
+  // a floor then picked with Satellite's own badge or its ] key is kept
+  await post(page, 'state', 'live');
+  await post(page, 'floor', 'up');
+  await page.sat.evaluate(() => { document.getElementById('floorBadge').hidden = false; });
+  await page.sat.click('#floorDown');
+  await post(page, 'state', 'parked');
+  await wait(100);
+  got = await pressed();
+  expect(json(got) === json(['floorUp', 'floorDown by the player']), "a floor picked with Satellite's badge was dropped: " + json(got));
+  await post(page, 'state', 'live');
+  await post(page, 'floor', 'down');
+  await keys(page, [['d', 'BracketRight'], ['u', 'BracketRight']], ']');
+  await post(page, 'state', 'parked');
+  await wait(100);
+  got = await pressed();
+  expect(json(got) === json(['floorDown']), "a floor picked with Satellite's ] key was dropped: " + json(got));
+  noPageErrors(page);
+});
+
+check('flyout: side buttons that are floor keys never reach the map', async ({ context }) => {
+  const page = await openFlyout(context);
+  // a spot of the map, in the top page's pixels
+  const frame = await (await page.$('#satellite')).boundingBox();
+  const spot = await page.sat.evaluate(() => {
+    const stage = document.getElementById('stage');
+    for (let y = 0.5; y < 0.95; y += 0.05) {
+      for (let x = 0.5; x < 0.95; x += 0.05) {
+        const px = innerWidth * x, py = innerHeight * y;
+        if (stage.contains(document.elementFromPoint(px, py))) return [px, py];
+      }
+    }
+    return null;
+  });
+  expect(spot, "no spot of Satellite's map is free to press");
+  await page.sat.evaluate(() => {
+    window.__stage = [];
+    for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'auxclick']) {
+      document.getElementById('stage').addEventListener(type, (e) => {
+        window.__stage.push(type + ' ' + e.button);
+        // a back button that reaches the page takes it back, and the check with it
+        if (type === 'mouseup' && e.button === 3) e.preventDefault();
+      });
+    }
+  });
+  const press = async (button) => {
+    await page.mouse.move(frame.x + spot[0], frame.y + spot[1]);
+    await page.mouse.down({ button });
+    await page.mouse.up({ button });
+    await wait(100);
+    return page.sat.evaluate(() => window.__stage.splice(0));
+  };
+  const where = page.sat.url();
+  let got = await press('back');
+  got = got.concat(await press('forward'));
+  expect(got.length === 0, 'the side buttons reached the map: ' + json(got));
+  expect(page.sat.url() === where && !page.sat.detached, 'a side button took the page elsewhere');
+  got = await press('middle');
+  expect(got.includes('pointerdown 1'), 'the middle button, no floor key, did not reach the map: ' + json(got));
+  // floor keys set to keyboard keys in F12: the side buttons are the page's again
+  await post(page, 'config', { mode: 'panel', key: { code: 'KeyM', ctrl: false, shift: false, alt: false }, floorButtons: [] });
+  got = await press('back');
+  expect(got.includes('pointerdown 3'), 'with no side button a floor key, the back button did not reach the map: ' + json(got));
   noPageErrors(page);
 });
 

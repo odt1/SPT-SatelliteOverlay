@@ -5,7 +5,7 @@
 
 No second monitor. No in-raid GPS item to haul around. Just the map.
 
-> **Version 0.4.8** · Built for **SPT 4.1.6** and **Satellite 1.1.0** · Client Mod
+> **Version 0.4.9** · Built for **SPT 4.1.6** and **Satellite 1.1.0** · Client Mod
 
 ![SatelliteOverlay](media/ml.webp)
 
@@ -16,6 +16,7 @@ No second monitor. No in-raid GPS item to haul around. Just the map.
 * **Live Minimap:** Sits in any corner (square or circle), tracks your PMC, and auto-zooms when you duck indoors or step outside, with your Satellite settings.
 * **Hold to Peek (`M`):** Hold **M** to flash the full Satellite map over your screen *without stopping your sprint or mouse-look*. Let go and it's gone.
 * **Tap to Use (`M`):** Tap **M** to pop the cursor and use Satellite normally—search for loot, switch floors, click markers, and type in the search bar. Close it anytime with **M**, **Esc**, or **Tab**.
+* **Floor Flip (Mouse Side Buttons):** While the map is up, peeking or in use, the side buttons step through the floors of the building you're looking at. Hold **M** and thumb up to check the floor above. Tarkov doesn't hear those presses while the map is up, and the map goes back to your own floor when you close it.
 * **Quick Zoom (`Numpad + / −`):** Zoom the minimap in or out on the fly; it automatically snaps back to your default zoom after 10 seconds.
 * **Stays Out of Your Way:** Automatically hides in your stash, hideout, menus, inventory, death screen, and whenever the big map is open. Out of raid, both overlays shut down completely.
 * **One Setup:** Any filters, markers, or language settings you tweak in the full map automatically carry over to the minimap.
@@ -44,6 +45,7 @@ No second monitor. No in-raid GPS item to haul around. Just the map.
 | :--- | :--- |
 | **Hold M** | **Peek:** Shows the full map while you keep moving and looking around. Release to close. |
 | **Tap M** | **Interact:** Unlocks the cursor for full Satellite controls (`/` search, `[` `]` floors, `;` follow, `+`/`-` zoom). Press **F** to toggle Satellite's UI. Close with **M**, **Esc**, or **Tab**. |
+| **Mouse Forward / Back** | **Floor up / down** while the map is up (peek or use). Tarkov doesn't hear them then; the rest of the time they're Tarkov's (by default, Forward is Left stance). Closing the map goes back to your own floor. |
 | **End** | Toggles the minimap on/off. |
 | **Numpad + / −** | Zooms the minimap 1.25× per press (resets after 10s by default). |
 
@@ -55,7 +57,7 @@ No second monitor. No in-raid GPS item to haul around. Just the map.
 
 Everything is customizable live in-raid via the BepInEx Config Manager (**F12**):
 * **Minimap:** Toggle on/off, shape (square/circle), corner, size (120–900 px), screen offsets, outdoor/indoor zoom distance (250m / 80m default), manual zoom reset timer, opacity, border color/width, and FPS cap (30 fps default).
-* **Flyout:** Rebind key, peek hold threshold (200 ms default), screen size (85% default), and opacity.
+* **Flyout:** Rebind key, floor up/down keys (mouse forward/back by default), peek hold threshold (200 ms default), screen size (85% default), and opacity.
 * **Advanced:** Local proxy port (`46969` default, `0` for auto), redraws while hidden (4 per second default; lower it, even below 1, or set `0` to save performance on low-end PCs), drawing map tiles once decoded (off by default, Satellite's own snappier way; turn it on if fast pans and zooms flash black patches, at the cost of a slower feel), debug logging/DevTools, and a built-in minimap performance benchmark.
 
 ---

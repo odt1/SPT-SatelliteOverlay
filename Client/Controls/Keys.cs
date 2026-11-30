@@ -111,6 +111,19 @@ internal static class Keys
     /// <summary>A mouse button: it has no KeyboardEvent.code, so the page never sees it.</summary>
     internal static bool IsMouse(KeyCode unity) => unity >= KeyCode.Mouse0 && unity <= KeyCode.Mouse6;
 
+    /// <summary>
+    /// The page's MouseEvent.button for the middle and side buttons (1 middle, 3 back, 4 forward); -1 for anything
+    /// else, the left and right buttons included, which the page must keep.
+    /// </summary>
+    internal static int PageButton(KeyCode unity) =>
+        unity switch
+        {
+            KeyCode.Mouse2 => 1,
+            KeyCode.Mouse3 => 3,
+            KeyCode.Mouse4 => 4,
+            _ => -1,
+        };
+
     /// <summary>The page's name of the key, or null for a mouse button and keys outside the table.</summary>
     internal static string CodeOf(KeyCode unity) => Table.TryGetValue(unity, out Key key) ? key.Code : null;
 

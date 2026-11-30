@@ -40,6 +40,7 @@ public class Plugin : BaseUnityPlugin
         settings = new Settings(Config);
         new PatchManager(this, autoPatch: true).EnablePatches();
         GameInputBlocker.Apply();
+        GameKeyMute.Apply();
 
         Uri backend;
         try

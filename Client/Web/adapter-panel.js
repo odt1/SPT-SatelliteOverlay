@@ -4,7 +4,8 @@
 // pressed here. They become key events Satellite handles as its own, and what they type goes into the text field the
 // mouse put the focus in. The mod closes the flyout on its key unless this page says a text field has the focus, and
 // on Tab; Esc is Satellite's while it has something to close, and then closes the flyout. Satellite's questions
-// (prompt, confirm, alert) are asked in the page, and its settings file is saved and opened through the mod.
+// (prompt, confirm, alert) are asked in the page, and its settings file is saved and opened through the mod. The
+// mod's floor keys step through the floors of the building shown.
 (() => {
   'use strict';
   const cfg = window.SatelliteOverlay || {};
@@ -25,6 +26,42 @@
     || (el instanceof HTMLInputElement && /^(text|search|url|tel|password)$/i.test(el.type || 'text'));
   const hidden = (id) => { const el = document.getElementById(id); return !el || el.hidden; };
 
+  // ---- the floor keys -------------------------------------------------------------------------------------------------
+  // While the flyout is up, the mod's floor keys (the mouse's side buttons by default) step through the floors of the
+  // building Satellite shows, as the arrows of its floor badge do: the mod sends 'up' or 'down'. A floor picked with
+  // them goes back to the player's own when the flyout is put away, so the next peek opens on the floor the player is
+  // on; a floor picked with Satellite's own badge or its [ ] keys is kept, as Satellite keeps it.
+  let floorButtons = Array.isArray(cfg.floorButtons) ? cfg.floorButtons : [];
+  let keyFloor = false; // the floor shown was last picked with the floor keys
+  function floorKey(direction) {
+    const arrow = document.getElementById(direction === 'up' ? 'floorUp' : 'floorDown');
+    if (!arrow) return;
+    // (no building with floors shown, or no floor that way: Satellite's step does nothing, or the arrow is disabled and
+    // takes no click)
+    arrow.click();
+    keyFloor = true;
+  }
+  function dropKeyFloor() {
+    if (!keyFloor) return;
+    keyFloor = false;
+    // the badge's floor name, pressed: Satellite goes back to the floor it would show by itself
+    const name = document.getElementById('floorText');
+    if (name) name.click();
+  }
+  document.addEventListener('click', (e) => {
+    if (e.isTrusted && e.target instanceof Element && e.target.closest('#floorBadge')) keyFloor = false;
+  }, true);
+  // A mouse button that is a floor key is the mod's: Satellite would take it for a press on the map (it doesn't ask
+  // which button was pressed), and the browser for back or forward. (In headless Edge the back button takes a page or
+  // an iframe back unless its pointerup or mouseup is cancelled.)
+  for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'auxclick']) {
+    window.addEventListener(type, (e) => {
+      if (!floorButtons.includes(e.button)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+  }
+
   function state(s) {
     const parked = s !== 'live';
     if (kit) kit.setParked(parked);
@@ -32,6 +69,7 @@
     // closes it again
     if (parked) endDialog(undefined);
     if (parked && editable(document.activeElement)) document.activeElement.blur();
+    if (parked) dropKeyFloor();
   }
 
   // The mod is told whether a text field has the focus, so the flyout key types there instead of closing.
@@ -218,6 +256,8 @@
   window.addEventListener('keydown', (e) => {
     if (dialog) { dialogKey(e); return; }
     if (editable(e.target)) return;
+    // Satellite's own floor keys: a floor picked with them is the player's to keep
+    if (!e.ctrlKey && !e.altKey && !e.metaKey && ['[', ']', 'PageUp', 'PageDown'].includes(e.key)) keyFloor = false;
     if (e.code === key.code && e.ctrlKey === !!key.ctrl && e.shiftKey === !!key.shift && e.altKey === !!key.alt) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -307,13 +347,20 @@
     if (batch.t && !handled && !!batch.c === !!batch.a && editable(el)) type(el, batch.t);
   }
 
-  on('config', (json) => { try { const c = JSON.parse(json); if (c.key) key = c.key; } catch (e) { /* keep the old key */ } });
+  on('config', (json) => {
+    try {
+      const c = JSON.parse(json);
+      if (c.key) key = c.key;
+      if (Array.isArray(c.floorButtons)) floorButtons = c.floorButtons;
+    } catch (e) { /* keep the old keys */ }
+  });
   on('state', state);
   on('keys', (json) => { let batch; try { batch = JSON.parse(json); } catch (e) { return; } relay(batch); });
+  on('floor', floorKey);
 
   // The mod sends the state and the key again on hello: this page loads after flyout.html, where they first arrived.
   const hello = () => {
-    const missing = ['stage', 'panel', 'findClear', 'mapMenu'].filter((id) => !document.getElementById(id));
+    const missing = ['stage', 'panel', 'findClear', 'mapMenu', 'floorUp', 'floorDown', 'floorText'].filter((id) => !document.getElementById(id));
     send(missing.length ? 'hello missing=' + missing.join(',') : 'hello');
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hello, { once: true });

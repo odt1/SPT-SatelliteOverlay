@@ -61,6 +61,8 @@ $serving = Line 'proxy: serving Satellite from '
 Mark ([bool]$serving) $(if ($serving) { $serving } else { 'proxy: serving Satellite' }) 'the proxy did not start'
 $blocker = Line 'game input blocker on InputManager.'
 Mark ([bool]$blocker) $(if ($blocker) { $blocker } else { 'game input blocker on' }) "the game's input can't be held while the flyout is in use"
+$mute = Line 'floor keys: the game doesn''t hear them'
+Mark ([bool]$mute) $(if ($mute) { $mute } else { 'floor keys kept from the game' }) 'the game also hears the floor keys while the flyout is up'
 Mark (Has 'flyout created, loading ') 'flyout created' 'no flyout (WebOverlay could not make it?)'
 Mark (Has 'minimap created, loading ') 'minimap created' 'no minimap (WebOverlay could not make it?)'
 foreach ($page in 'flyout', 'minimap') {
@@ -106,6 +108,8 @@ foreach ($raid in $raids) {
         Write-Host ("     use {0}: {1} s, presses {2}, clicks taken without activating {3}, {4}{5}" -f $use, $seconds, $presses, $taken, $refused, $(if ($letThrough) { ", activations by a click let through $letThrough" } else { '' }))
         if ($presses -gt 0 -and $taken -eq 0) { $problems.Add("raid $number, use ${use}: the page saw $presses presses, but no click was taken without activating: the focus guard failed") }
     }
+    $floors = ($raid.Lines | Where-Object { $_ -like 'flyout closed from *' } | ForEach-Object { if ($_ -match 'floor key presses: (\d+)') { [int]$Matches[1] } } | Measure-Object -Sum).Sum
+    if ($floors) { Write-Host "     floor keys pressed $floors times" }
     $toggles = @($raid.Lines | Where-Object { $_ -like 'minimap turned *' }).Count
     $zooms = @($raid.Lines | Where-Object { $_ -like 'minimap zoom [+-]*' }).Count
     if ($toggles -or $zooms) { Write-Host "     minimap toggled $toggles times, zoomed $zooms times" }

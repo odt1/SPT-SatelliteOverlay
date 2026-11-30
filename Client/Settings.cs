@@ -162,6 +162,18 @@ internal sealed class Settings
             new KeyboardShortcut(KeyCode.M),
             "Hold to peek at Satellite while you keep playing; tap to use it with the mouse. In use, this key, Esc or Tab closes it, and the other keys work Satellite (its shortcuts, typing in its search)."
         );
+        FloorUpKey = config.Bind(
+            Flyout,
+            "Floor up key",
+            new KeyboardShortcut(KeyCode.Mouse4),
+            "While the flyout is up (peek or in use): the next floor up of the building Satellite shows, as its ] key. The default is the forward side button. While the flyout is up the game doesn't hear this key; the rest of the time it is the game's (Tarkov puts Left stance on the forward side button by default). A floor picked with these keys goes back to your own when the flyout closes."
+        );
+        FloorDownKey = config.Bind(
+            Flyout,
+            "Floor down key",
+            new KeyboardShortcut(KeyCode.Mouse3),
+            "While the flyout is up (peek or in use): the next floor down, as Satellite's [ key. The default is the back side button. While the flyout is up the game doesn't hear this key."
+        );
         HoldThreshold = config.Bind(
             Flyout,
             "Hold longer than this to peek (ms)",
@@ -266,6 +278,10 @@ internal sealed class Settings
     internal ConfigEntry<bool> HideWithFlyout { get; }
 
     internal ConfigEntry<KeyboardShortcut> FlyoutKey { get; }
+
+    internal ConfigEntry<KeyboardShortcut> FloorUpKey { get; }
+
+    internal ConfigEntry<KeyboardShortcut> FloorDownKey { get; }
 
     internal ConfigEntry<int> HoldThreshold { get; }
 

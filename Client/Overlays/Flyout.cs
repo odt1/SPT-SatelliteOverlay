@@ -89,6 +89,11 @@ internal sealed class Flyout : IDisposable
     private int pagePresses;
     private float interactedAt;
 
+    // The floor keys: held last frame (whether or not the flyout was up), and presses since the flyout opened.
+    private bool floorUpWasHeld;
+    private bool floorDownWasHeld;
+    private int floorPresses;
+
     private string adapterNote;
     private bool devToolsOpened;
     private int peekNumber;
@@ -151,6 +156,9 @@ internal sealed class Flyout : IDisposable
         settings.SettingChangedFor(settings.FlyoutOpacity, Layout);
         settings.SettingChangedFor(settings.HiddenFps, PostDrawing);
         settings.SettingChangedFor(settings.SyncTiles, PostDrawing);
+        settings.SettingChangedFor(settings.FloorUpKey, FloorKeysChanged);
+        settings.SettingChangedFor(settings.FloorDownKey, FloorKeysChanged);
+        GameKeyMute.SetKeys(settings.FloorUpKey.Value.MainKey, settings.FloorDownKey.Value.MainKey);
 
         PostConfig();
         PostState();
@@ -160,7 +168,7 @@ internal sealed class Flyout : IDisposable
         Plugin.Log.LogInfo($"flyout created, loading {proxy.AssetUrl("flyout.html")}");
         KeyCode flyoutKey = settings.FlyoutKey.Value.MainKey;
         Plugin.Log.LogInfo(
-            $"flyout: {Keys.Relayed.Count} keys go to the page while it is in use; the flyout key is {Keys.CodeOf(flyoutKey) ?? (Keys.IsMouse(flyoutKey) ? "a mouse button" : flyoutKey + ", which the page can't see")}"
+            $"flyout: {Keys.Relayed.Count} keys go to the page while it is in use; the flyout key is {Keys.CodeOf(flyoutKey) ?? (Keys.IsMouse(flyoutKey) ? "a mouse button" : flyoutKey + ", which the page can't see")}; floor keys {settings.FloorUpKey.Value} (up) and {settings.FloorDownKey.Value} (down)"
         );
     }
 
@@ -177,8 +185,37 @@ internal sealed class Flyout : IDisposable
         string drawing = settings.DrawingJson();
         return "{\"mode\":\"panel\",\"key\":"
             + Keys.PageJson(settings.FlyoutKey.Value)
+            + ",\"floorButtons\":"
+            + FloorButtonsJson()
             + ","
             + drawing.Substring(1);
+    }
+
+    /// <summary>
+    /// The mouse buttons among the floor keys, as the page numbers them: the page keeps them from Satellite, which takes
+    /// any button for a press on the map, and from the browser (back, forward).
+    /// </summary>
+    private string FloorButtonsJson()
+    {
+        int up = Keys.PageButton(settings.FloorUpKey.Value.MainKey);
+        int down = Keys.PageButton(settings.FloorDownKey.Value.MainKey);
+        var buttons = new StringBuilder("[");
+        foreach (int button in new[] { up, down })
+        {
+            if (button < 0)
+                continue;
+            if (buttons.Length > 1)
+                buttons.Append(',');
+            buttons.Append(button);
+        }
+
+        return buttons.Append(']').ToString();
+    }
+
+    private void FloorKeysChanged()
+    {
+        GameKeyMute.SetKeys(settings.FloorUpKey.Value.MainKey, settings.FloorDownKey.Value.MainKey);
+        PostConfig();
     }
 
     /// <summary>The game picture in the HUD's pixels: the game window's inside, which WebOverlay sizes the HUD to.</summary>
@@ -236,6 +273,8 @@ internal sealed class Flyout : IDisposable
             // (a Tab that closed the flyout as the raid ended must not keep the game's controls blocked out here)
             tabClosed = false;
             GameInputBlocker.Blocked = false;
+            GameKeyMute.FlyoutUp = false;
+            floorUpWasHeld = floorDownWasHeld = false;
             return;
         }
 
@@ -302,9 +341,31 @@ internal sealed class Flyout : IDisposable
                 break;
         }
 
+        FloorKey(settings.FloorUpKey.Value, ref floorUpWasHeld, "up");
+        FloorKey(settings.FloorDownKey.Value, ref floorDownWasHeld, "down");
+        GameKeyMute.FlyoutUp = mode != Mode.Hidden;
+
         if (tabClosed && !Input.GetKey(KeyCode.Tab))
             tabClosed = false;
         GameInputBlocker.Blocked = mode == Mode.Interactive || tabClosed;
+    }
+
+    /// <summary>
+    /// A floor key pressed while the flyout is up: Satellite's floor step (adapter-panel.js). A keyboard key types
+    /// instead while the page has a text field focused.
+    /// </summary>
+    private void FloorKey(KeyboardShortcut shortcut, ref bool wasHeld, string direction)
+    {
+        // Followed while the flyout is away too, so a key already down when it opens is no press.
+        bool held = ForegroundProbe.GameInFront && Keys.Held(shortcut, wasHeld);
+        bool pressed = held && !wasHeld;
+        wasHeld = held;
+        if (!pressed || mode == Mode.Hidden)
+            return;
+        if (mode == Mode.Interactive && pageTyping && !Keys.IsMouse(shortcut.MainKey))
+            return;
+        floorPresses++;
+        hud.Post("floor", direction);
     }
 
     private static bool TabPressed() =>
@@ -363,6 +424,7 @@ internal sealed class Flyout : IDisposable
     {
         mode = Mode.PeekHeld;
         peekNumber++;
+        floorPresses = 0;
         SetLive(true);
         if (!settings.LogInput.Value)
             return;
@@ -410,6 +472,8 @@ internal sealed class Flyout : IDisposable
         pageTyping = false;
         SetLive(false);
         FocusShield.Watch();
+        string floors = floorPresses > 0 ? $"; floor key presses: {floorPresses}" : "";
+        floorPresses = 0;
         if (was == Mode.Interactive)
         {
             string shield = FocusShield.TakeReport();
@@ -418,10 +482,11 @@ internal sealed class Flyout : IDisposable
                     $"flyout closed from {was} ({why}) after {Time.unscaledTime - interactedAt:0.0} s; the page saw {pagePresses} mouse presses"
                 )
                     + (shield == null ? "" : "; " + shield)
+                    + floors
             );
         }
         else
-            Plugin.Log.LogInfo($"flyout closed from {was} ({why})");
+            Plugin.Log.LogInfo($"flyout closed from {was} ({why}){floors}");
     }
 
     /// <summary>The raid is over: the HUD is hidden for real, and shown again in the next raid.</summary>
@@ -452,8 +517,14 @@ internal sealed class Flyout : IDisposable
         if (!ForegroundProbe.GameInFront)
             return;
         relayed.Length = 0;
+        KeyCode floorUp = settings.FloorUpKey.Value.MainKey;
+        KeyCode floorDown = settings.FloorDownKey.Value.MainKey;
         foreach (Keys.Key k in Keys.Relayed)
         {
+            // A keyboard floor key is the flyout's own (FloorKey), unless it types into a text field: sent on as well,
+            // Satellite would act on it a second time (on ] or [) or do something else.
+            if (!pageTyping && (k.Unity == floorUp || k.Unity == floorDown))
+                continue;
             if (Input.GetKeyDown(k.Unity))
                 Relay('d', k.Code);
             if (Input.GetKeyUp(k.Unity))
@@ -543,6 +614,8 @@ internal sealed class Flyout : IDisposable
         shownForRaid = false;
         live = null;
         GameInputBlocker.Blocked = false;
+        // (Update stops here once the HUD is gone: the game must have its keys back for good)
+        GameKeyMute.FlyoutUp = false;
         clickThrough.Forget();
         FocusShield.Forget();
         guardedWindow = IntPtr.Zero;
@@ -560,6 +633,7 @@ internal sealed class Flyout : IDisposable
     public void Dispose()
     {
         GameInputBlocker.Blocked = false;
+        GameKeyMute.FlyoutUp = false;
         FocusShield.Remove();
         hud?.Dispose();
         hud = null;

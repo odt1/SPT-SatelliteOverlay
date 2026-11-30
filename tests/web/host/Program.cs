@@ -32,7 +32,7 @@ internal static class Program
         + "\"hiddenFps\":4,\"syncTiles\":false}";
 
     internal const string PanelConfig =
-        "{\"mode\":\"panel\",\"key\":{\"code\":\"KeyM\",\"ctrl\":false,\"shift\":false,\"alt\":false},\"hiddenFps\":4,\"syncTiles\":false}";
+        "{\"mode\":\"panel\",\"key\":{\"code\":\"KeyM\",\"ctrl\":false,\"shift\":false,\"alt\":false},\"floorButtons\":[4,3],\"hiddenFps\":4,\"syncTiles\":false}";
 
     private static readonly Dictionary<string, string> Types = new(StringComparer.OrdinalIgnoreCase)
     {
