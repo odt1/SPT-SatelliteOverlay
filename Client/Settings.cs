@@ -208,8 +208,8 @@ internal sealed class Settings
         SyncTiles = config.Bind(
             Advanced,
             "Draw map tiles once decoded",
-            true,
-            "On: a piece of the map is drawn once its picture is unpacked for the new zoom, so fast pans and zooms show no black patches, though a frame can come a little late. Off: as Satellite does it in a browser, where the patches are rare; over the game, with the graphics card busy, they show."
+            false,
+            "On: a piece of the map is drawn once its picture is unpacked for the new zoom, so fast pans and zooms show no black patches, but they feel slower, as a frame waits for its pieces. Off: as Satellite does it in a browser, snappier; over the game, with the graphics card busy, black patches can show for a moment."
         );
         LogInput = config.Bind(
             Advanced,

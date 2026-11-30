@@ -71,7 +71,9 @@ internal sealed class Flyout : IDisposable
     // Shown (by WebOverlay) for this raid, and whether its shape is the box; null until a shape was set.
     private bool shownForRaid;
     private bool? live;
-    private float shownAt;
+    // Since when the window's style has been waited for (from Show, or from a peek or a use asking for another); -1
+    // while it is in place.
+    private float unsettledSince = -1f;
     private float clickThroughAskedAt;
     private bool clickThroughWarned;
     private IntPtr guardedWindow;
@@ -308,7 +310,7 @@ internal sealed class Flyout : IDisposable
     private void ShowForRaid(float now)
     {
         shownForRaid = true;
-        shownAt = now;
+        unsettledSince = now;
         clickThroughWarned = false;
         SetLive(false);
         hud.Show();
@@ -324,14 +326,22 @@ internal sealed class Flyout : IDisposable
     private void KeepClickThrough(float now)
     {
         if (clickThrough.Settled)
+        {
+            unsettledSince = -1f;
             return;
+        }
+
+        // Counted from the request, not from the raid's start: a close from the page asks for the mouse to pass
+        // through again in the same frame this runs, before the worker is done, and that is no reason to warn.
+        if (unsettledSince < 0f)
+            unsettledSince = now;
         if (now - clickThroughAskedAt >= 0.25f)
         {
             clickThroughAskedAt = now;
             clickThrough.Want(mode != Mode.Interactive);
         }
 
-        if (!clickThroughWarned && now - shownAt > 5f)
+        if (!clickThroughWarned && now - unsettledSince > 5f)
         {
             clickThroughWarned = true;
             Plugin.Log.LogWarning(

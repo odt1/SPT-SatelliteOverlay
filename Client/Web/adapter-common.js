@@ -67,8 +67,9 @@
   // ---- map tiles: decoded before they're drawn ----------------------------------------------------------------------
   // Satellite marks its map tiles decoding="async", which lets the browser draw a frame before a tile's picture is
   // unpacked for the new zoom: the tile is left out (black) for that frame. Over the game the graphics card is busy and
-  // the browser falls behind, so fast pans and zooms showed black patches. "sync" draws the tile once it's ready.
-  let syncTiles = cfg.syncTiles !== false;
+  // the browser falls behind, so fast pans and zooms showed black patches. "sync" draws the tile once it's ready, and
+  // the frame waits for it, which feels slower: the mod's setting, off unless the player turns it on.
+  let syncTiles = cfg.syncTiles === true;
   const decoding = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'decoding');
   const asked = new WeakMap();
   if (decoding && decoding.set) {

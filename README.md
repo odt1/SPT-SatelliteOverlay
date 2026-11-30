@@ -5,7 +5,7 @@
 
 No second monitor. No in-raid GPS item to haul around. Just the map.
 
-> **Version 0.4.5** · Built for **SPT 4.1.6** · Client Mod
+> **Version 0.4.6** · Built for **SPT 4.1.6** · Client Mod
 
 ---
 
@@ -53,7 +53,7 @@ No second monitor. No in-raid GPS item to haul around. Just the map.
 Everything is customizable live in-raid via the BepInEx Config Manager (**F12**):
 * **Minimap:** Toggle on/off, shape (square/circle), corner, size (120–900 px), screen offsets, outdoor/indoor zoom distance (250m / 80m default), manual zoom reset timer, opacity, border color/width, and FPS cap (30 fps default).
 * **Flyout:** Rebind key, peek hold threshold (200 ms default), screen size (85% default), and opacity.
-* **Advanced:** Local proxy port (`46969` default, `0` for auto), redraws while hidden (4 per second default; lower it, even below 1, or set `0` to save performance on low-end PCs), drawing map tiles once decoded (on by default: no black patches in fast pans and zooms; off is Satellite's own, snappier way), debug logging/DevTools, and a built-in minimap performance benchmark.
+* **Advanced:** Local proxy port (`46969` default, `0` for auto), redraws while hidden (4 per second default; lower it, even below 1, or set `0` to save performance on low-end PCs), drawing map tiles once decoded (off by default, Satellite's own snappier way; turn it on if fast pans and zooms flash black patches, at the cost of a slower feel), debug logging/DevTools, and a built-in minimap performance benchmark.
 
 ---
 
