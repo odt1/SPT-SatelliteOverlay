@@ -21,8 +21,8 @@ namespace SatelliteOverlay.Client.Overlays;
 /// keyboard, so using the flyout never changes which window has the keyboard. (0.2 and 0.3 used a WebOverlay panel,
 /// which takes the keyboard each time it is used; each handover cost the game a frame of about 100 ms, both ways:
 /// ModProfiler, 2026-11-29.) Its page is the mod's flyout.html, with Satellite in an iframe of the flyout's size in the
-/// middle; the window is cut down to that box while shown, and to nothing between uses (parked), when Satellite draws a
-/// few times a second so it opens on where the player is now.
+/// middle; the window is cut down to that box while shown, and to nothing between uses (parked), when Satellite draws as
+/// often as "Redraws while hidden" says, so it opens on where the player is now.
 /// </para>
 /// <para>
 /// A peek lets the mouse through (<see cref="ClickThrough"/>), so the player can turn and shoot. Tapped, the flyout
@@ -138,6 +138,8 @@ internal sealed class Flyout : IDisposable
         created.PageLoaded += () => inbox.Enqueue(OnPageLoaded);
         settings.SettingChangedFor(settings.FlyoutSize, Layout);
         settings.SettingChangedFor(settings.FlyoutOpacity, Layout);
+        settings.SettingChangedFor(settings.HiddenFps, PostDrawing);
+        settings.SettingChangedFor(settings.SyncTiles, PostDrawing);
 
         PostConfig();
         PostState();
@@ -156,15 +158,31 @@ internal sealed class Flyout : IDisposable
     private void PostState() =>
         hud?.Post("state", live == true ? "live" : "parked", PostOptions.Retain);
 
+    private void PostDrawing() => hud?.Post("drawing", settings.DrawingJson());
+
     /// <summary>What the page's adapter is told, also put into Satellite's page by the proxy before its scripts run.</summary>
-    internal string ConfigJson() =>
-        "{\"mode\":\"panel\",\"key\":" + Keys.PageJson(settings.FlyoutKey.Value) + "}";
+    internal string ConfigJson()
+    {
+        string drawing = settings.DrawingJson();
+        return "{\"mode\":\"panel\",\"key\":"
+            + Keys.PageJson(settings.FlyoutKey.Value)
+            + ","
+            + drawing.Substring(1);
+    }
+
+    /// <summary>The game picture in the HUD's pixels: the game window's inside, which WebOverlay sizes the HUD to.</summary>
+    private static void PictureSize(out int width, out int height)
+    {
+        if (ForegroundProbe.TryGameSize(out width, out height))
+            return;
+        width = Screen.width;
+        height = Screen.height;
+    }
 
     /// <summary>The box: centred, its size a share of the game picture; for the window's shape and for the page.</summary>
     private void Layout()
     {
-        laidOutWidth = Screen.width;
-        laidOutHeight = Screen.height;
+        PictureSize(out laidOutWidth, out laidOutHeight);
         float share = settings.FlyoutSize.Value / 100f;
         int width = Mathf.RoundToInt(laidOutWidth * share);
         int height = Mathf.RoundToInt(laidOutHeight * share);
@@ -204,6 +222,9 @@ internal sealed class Flyout : IDisposable
         {
             if (shownForRaid)
                 TakeDown("out of the raid");
+            // (a Tab that closed the flyout as the raid ended must not keep the game's controls blocked out here)
+            tabClosed = false;
+            GameInputBlocker.Blocked = false;
             return;
         }
 
@@ -212,7 +233,8 @@ internal sealed class Flyout : IDisposable
             Close("the raid is no longer on screen");
         if (!shownForRaid && visible)
             ShowForRaid(now);
-        if (Screen.width != laidOutWidth || Screen.height != laidOutHeight)
+        PictureSize(out int pictureWidth, out int pictureHeight);
+        if (pictureWidth != laidOutWidth || pictureHeight != laidOutHeight)
             Layout();
         if (shownForRaid)
         {
@@ -474,6 +496,7 @@ internal sealed class Flyout : IDisposable
             // gets what it has missed again.
             PostConfig();
             PostState();
+            PostDrawing();
             if (payload == adapterNote)
                 return;
             adapterNote = payload;

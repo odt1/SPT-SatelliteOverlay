@@ -6,7 +6,7 @@ No alt-tab. No device to find and carry. Native sharpness. *Just the map.*
 
 ---
 
-## SatelliteOverlay 0.4.4 · Built for SPT 4.1.6 · Client mod
+## SatelliteOverlay 0.4.5 · Built for SPT 4.1.6 · Client mod
 
 **The short version:**
 - **Minimap**: Satellite's map in a corner of the screen. It follows you, stays north-up, and zooms itself between indoors and outdoors. Square or circle, any size, any corner.
@@ -39,7 +39,7 @@ No alt-tab. No device to find and carry. Native sharpness. *Just the map.*
 | Key | What it does |
 |---|---|
 | **Hold M** | Peek: the full Satellite over the game. Movement and mouse-look keep working; let go to close it. |
-| **Tap M** | Use it: the cursor comes up and the game's controls pause, and your keys work Satellite: its shortcuts (`/` search, `[` `]` floors, `;` follow, `+` `-` zoom...) and typing in its search box. **M**, **Esc** or **Tab** closes it; Esc first closes whatever Satellite has open (a search, its menu, a marker card), M types an m while you're in the search box, and Tab always closes it without opening your inventory. **F** (or Satellite's fullscreen button) hides Satellite's interface so the flyout shows only the map; **F** again brings it back. |
+| **Tap M** | Use it: the cursor comes up and the game's controls pause, and your keys work Satellite: its shortcuts (`/` search, `[` `]` floors, `;` follow, `+` `-` zoom...) and typing in its search box. **M**, **Esc** or **Tab** closes it; Esc first closes whatever Satellite has open (a search, its menu, the map picker, a marker card), M types an m while you're in the search box, and Tab always closes it without opening your inventory. **F** (or Satellite's fullscreen button) hides Satellite's interface so the flyout shows only the map; **F** again brings it back. |
 | **End** | Minimap on or off. |
 | **Numpad + / −** | Zoom the minimap in or out, **1.25×** per press. It goes back to your zoom 10 s after the last press (or at the end of the raid if you set the reset to 0). |
 
@@ -61,6 +61,8 @@ Every key can be changed in F12. The flyout key can be a mouse button too (middl
 | | Hold longer than this to peek | 200 ms | Shorter is a tap. |
 | | Size, Opacity | 85 % of the screen, 1 | Live. |
 | 3. Advanced | Local port | 46969 | See *Under the hood*. 0 picks any free port. |
+| | Redraws while hidden | 4 per second | How often the minimap and the flyout draw while out of sight, so they come back showing where you are. Lower it on a slow PC; below 1 is fine (0.5 is every 2 s). 0 stops it, and the flyout then opens on its last picture and slides over to you. |
+| | Draw map tiles once decoded | on | No black patches on the map in fast pans and zooms. Off is Satellite's own way, which leaves them while the game keeps the graphics card busy. |
 | | Log input and focus state, Developer tools | off | For bug hunting. |
 | | Measure the cost of the minimap | off | See *Performance*. |
 
@@ -69,7 +71,7 @@ Every key can be changed in F12. The flyout key can be a mouse button too (middl
 ## Performance
 
 - **Off the game's main thread**: the overlays are drawn by WebOverlay's own browser in its own processes. Your GPU draws them alongside the game, though, so in a GPU-bound game they cost frames.
-- **The minimap is capped at 30 fps** by default, which is plenty for a map. While it's hidden in the inventory or under the flyout it ticks over at 4 fps, so it's current the moment it's back.
+- **The minimap is capped at 30 fps** by default, which is plenty for a map. While it's hidden in the inventory or under the flyout it ticks over at 4 fps, so it's current the moment it's back (**Advanced → Redraws while hidden** sets that, down to none).
 - **Measured** (Ryzen 7 9800X3D, RTX 4080 SUPER, 2560×1440, Customs at ~180 fps and fully GPU-bound, standing still): **no frame time cost the measurement could see**, at any cap (within ±0.1 ms). It takes about **1 % of the GPU** in the browser and **2 %** in Windows' compositor while it's shown. Moving costs more, since the map then pans and redraws every frame up to the cap.
 - **The flyout keeps the keyboard with the game**: up to 0.3, using it handed the keyboard to the flyout and back, and the game hitched for about 100 ms each way. Since 0.4 it never does; peeks never did. Measured with ModProfiler: four uses with 27 clicks and three peeks in a minute, and not one frame over 30 ms came from the flyout; the mod's own cost on the game's main thread was 0.02 ms a frame. (0.4.0 got this wrong: a click in the flyout could take the keyboard and leave you with no controls, and peeks took the mouse; 0.4.1 fixed that but dropped every click in the flyout; 0.4.2 takes them, and 0.4.3 brings back Satellite's own cursor in the flyout.)
 - **Out of the raid: zero.** Both overlays are hidden for real and draw nothing.
@@ -94,7 +96,7 @@ Every key can be changed in F12. The flyout key can be a mouse button too (middl
 
 ## Under the hood
 
-WebView2 won't open the SPT server's self-signed HTTPS address, so the mod runs a tiny web server on **127.0.0.1:46969** that passes Satellite's pages through from your own SPT server and adds the mod's scripts to them. It answers only to your own PC and only for Satellite's pages. Satellite's page only looks: nothing in the game can be changed from it.
+WebView2 won't open the SPT server's self-signed HTTPS address, so the mod runs a tiny web server on **127.0.0.1:46969** that passes Satellite's pages through from your own SPT server and adds the mod's scripts to them. It answers only to your own PC, only for Satellite's pages, and never to another website open in your browser. Satellite's page only looks: nothing in the game can be changed from it.
 
 ## Build from source
 

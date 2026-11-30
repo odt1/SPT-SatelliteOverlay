@@ -9,27 +9,32 @@
   const cfg = window.SatelliteOverlay || {};
   const kit = window.SatelliteOverlayKit;
   const ov = (kit && kit.overlay) || window.overlay;
+  // the handlers on the flyout page's overlay, let go of when Satellite reloads itself (adapter-common.js)
+  const on = (channel, fn) => { if (kit) kit.on(channel, fn); else if (ov && ov.on) ov.on(channel, fn); };
   let key = cfg.key || { code: 'KeyM', ctrl: false, shift: false, alt: false };
   const send = (what) => { if (ov && ov.send) ov.send('flyout', what); };
 
-  // Between uses the flyout stays up with nothing of it on screen; Satellite keeps drawing there a few times a second
-  // (adapter-common.js), so a peek opens on where the player is now.
+  // Between uses the flyout stays up with nothing of it on screen; Satellite keeps drawing there as often as the mod's
+  // "Redraws while hidden" says (adapter-common.js), so a peek opens on where the player is now.
   if (kit) kit.setParked(true);
 
-  const typing = (t) => t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || t.isContentEditable);
+  // The text fields typed into here; the others (number, email) have no caret to work with. Checkboxes, sliders, lists
+  // and buttons take the focus when clicked, but nothing is typed into them: the flyout key still closes the flyout.
+  const editable = (el) => el instanceof HTMLTextAreaElement
+    || (el instanceof HTMLInputElement && /^(text|search|url|tel|password)$/i.test(el.type || 'text'));
   const hidden = (id) => { const el = document.getElementById(id); return !el || el.hidden; };
 
   function state(s) {
     const parked = s !== 'live';
     if (kit) kit.setParked(parked);
     // put away: the next use starts with nothing typed into, so the flyout key closes it again
-    if (parked && typing(document.activeElement)) document.activeElement.blur();
+    if (parked && editable(document.activeElement)) document.activeElement.blur();
   }
 
   // The mod is told whether a text field has the focus, so the flyout key types there instead of closing.
   let typingNow = false;
   const updateTyping = () => {
-    const now = !!typing(document.activeElement);
+    const now = !!editable(document.activeElement);
     if (now === typingNow) return;
     typingNow = now;
     send(now ? 'typing' : 'not typing');
@@ -41,16 +46,16 @@
   document.addEventListener('focusout', () => setTimeout(updateTyping, 0), true);
 
   window.addEventListener('keydown', (e) => {
-    if (typing(e.target)) return;
+    if (editable(e.target)) return;
     if (e.code === key.code && e.ctrlKey === !!key.ctrl && e.shiftKey === !!key.shift && e.altKey === !!key.alt) {
       e.preventDefault();
       e.stopImmediatePropagation();
       send('close');
       return;
     }
-    // Esc is Satellite's while it has something to close (its menu, a search); after that it closes the flyout.
-    // A building pressed open is kept in Satellite's script, out of sight, so Esc closes the flyout over one.
-    if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey && hidden('panel') && hidden('findClear')) {
+    // Esc is Satellite's while it has something to close (its menu, a search, the map picker); after that it closes
+    // the flyout. A building pressed open is kept in Satellite's script, out of sight, so Esc closes the flyout over one.
+    if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey && hidden('panel') && hidden('findClear') && hidden('mapMenu')) {
       e.preventDefault();
       e.stopImmediatePropagation();
       send('close');
@@ -78,9 +83,6 @@
     return code;
   }
 
-  // The text fields typed into here; the others (number, email) have no caret to work with.
-  const editable = (el) => el instanceof HTMLTextAreaElement
-    || (el instanceof HTMLInputElement && /^(text|search|url|tel|password)$/i.test(el.type || 'text'));
   const changed = (el) => el.dispatchEvent(new Event('input', { bubbles: true }));
   function cut(el, from, to) {
     if (from === to) return false;
@@ -115,8 +117,10 @@
     // A key Satellite acted on types nothing: '/' puts the focus in its search box, and the '/' isn't typed there.
     let handled = false;
     for (const [kind, code] of batch.k || []) {
+      // A key goes to the text field it's typed into, else to the page: Satellite's shortcuts ignore keys aimed at a
+      // checkbox or a slider, and a key sent there would do nothing at all.
       const active = document.activeElement;
-      const target = active && active !== document.documentElement ? active : document.body;
+      const target = editable(active) ? active : document.body;
       const ev = new KeyboardEvent(kind === 'd' ? 'keydown' : 'keyup', {
         key: keyOf(code, !!batch.s), code, shiftKey: !!batch.s, ctrlKey: !!batch.c, altKey: !!batch.a,
         bubbles: true, cancelable: true,
@@ -126,19 +130,19 @@
       if (ev.defaultPrevented) handled = true;
       else if (editable(target)) edit(target, ev.key);
     }
+    // Ctrl or Alt held types nothing, but both together are AltGr, which types the characters of many keyboards
+    // (ł, ś, @, €); what was typed arrives as text either way, and a Ctrl+key alone brings no text.
     const el = document.activeElement;
-    if (batch.t && !handled && !batch.c && !batch.a && editable(el)) type(el, batch.t);
+    if (batch.t && !handled && !!batch.c === !!batch.a && editable(el)) type(el, batch.t);
   }
 
-  if (ov && ov.on) {
-    ov.on('config', (json) => { try { const c = JSON.parse(json); if (c.key) key = c.key; } catch (e) { /* keep the old key */ } });
-    ov.on('state', state);
-    ov.on('keys', (json) => { let batch; try { batch = JSON.parse(json); } catch (e) { return; } relay(batch); });
-  }
+  on('config', (json) => { try { const c = JSON.parse(json); if (c.key) key = c.key; } catch (e) { /* keep the old key */ } });
+  on('state', state);
+  on('keys', (json) => { let batch; try { batch = JSON.parse(json); } catch (e) { return; } relay(batch); });
 
   // The mod sends the state and the key again on hello: this page loads after flyout.html, where they first arrived.
   const hello = () => {
-    const missing = ['stage', 'panel', 'findClear'].filter((id) => !document.getElementById(id));
+    const missing = ['stage', 'panel', 'findClear', 'mapMenu'].filter((id) => !document.getElementById(id));
     send(missing.length ? 'hello missing=' + missing.join(',') : 'hello');
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hello, { once: true });

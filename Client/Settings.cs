@@ -160,7 +160,7 @@ internal sealed class Settings
             Flyout,
             "Flyout key",
             new KeyboardShortcut(KeyCode.M),
-            "Hold to peek at Satellite while you keep playing; tap to use it with the mouse. In use, this key or Esc closes it, and the other keys work Satellite (its shortcuts, typing in its search)."
+            "Hold to peek at Satellite while you keep playing; tap to use it with the mouse. In use, this key, Esc or Tab closes it, and the other keys work Satellite (its shortcuts, typing in its search)."
         );
         HoldThreshold = config.Bind(
             Flyout,
@@ -195,6 +195,21 @@ internal sealed class Settings
                 "The overlays load Satellite through http://127.0.0.1:<port>. Its settings in the overlays are kept per port. 0 picks any free port. Takes effect at the next game start.",
                 new AcceptableValueRange<int>(0, 65535)
             )
+        );
+        HiddenFps = config.Bind(
+            Advanced,
+            "Redraws while hidden (per second)",
+            4f,
+            new ConfigDescription(
+                "How often the minimap and the flyout are drawn while out of sight (the minimap in the inventory or under the flyout, the flyout between uses), so they come back showing where you are now. Lower costs less on a slow PC, and below 1 is fine (0.5 is every 2 s). 0 stops it: the flyout then opens on the last picture it drew and slides over to where you are.",
+                new AcceptableValueRange<float>(0f, 30f)
+            )
+        );
+        SyncTiles = config.Bind(
+            Advanced,
+            "Draw map tiles once decoded",
+            true,
+            "On: a piece of the map is drawn once its picture is unpacked for the new zoom, so fast pans and zooms show no black patches, though a frame can come a little late. Off: as Satellite does it in a browser, where the patches are rare; over the game, with the graphics card busy, they show."
         );
         LogInput = config.Bind(
             Advanced,
@@ -259,6 +274,16 @@ internal sealed class Settings
     internal ConfigEntry<float> FlyoutOpacity { get; }
 
     internal ConfigEntry<int> Port { get; }
+
+    internal ConfigEntry<float> HiddenFps { get; }
+
+    internal ConfigEntry<bool> SyncTiles { get; }
+
+    /// <summary>How the pages draw (adapter-common.js): put into each page at load, and sent when it changes.</summary>
+    internal string DrawingJson() =>
+        System.FormattableString.Invariant(
+            $"{{\"hiddenFps\":{HiddenFps.Value:0.###},\"syncTiles\":{(SyncTiles.Value ? "true" : "false")}}}"
+        );
 
     internal ConfigEntry<bool> LogInput { get; }
 

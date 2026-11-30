@@ -15,14 +15,18 @@ namespace SatelliteOverlay.Client.Overlays;
 /// </summary>
 /// <remarks>
 /// The HUD covers the game picture and the page (adapter-mini.js) makes Satellite's map the box in its corner; the
-/// window is cut down to that box. It is shown for the whole raid and hidden for real only after it. In the raid it is
-/// "live" or "parked": parked hides the box and lets Satellite draw a few times a second, so the map is current
-/// whenever it comes back (an overlay that was really hidden draws nothing, and opens on an old picture that slides).
+/// window is cut down to that box, and to nothing until the page has done so. It is shown for the whole raid and hidden
+/// for real only after it. In the raid it is "live" or "parked": parked hides the box and lets Satellite draw as often as
+/// "Redraws while hidden" says, so the map is current whenever it comes back (an overlay that was really hidden draws
+/// nothing, and opens on an old picture that slides).
 /// A HUD never takes the keyboard, so none of this touches the game's input.
 /// </remarks>
 internal sealed class Minimap : IDisposable
 {
     private const string Title = "Satellite minimap";
+
+    // A zero-sized rectangle: WebOverlay turns it into an empty window region, which clips the picture and the mouse.
+    private static readonly OverlayRegion[] Nothing = { new OverlayRegion(0, 0, 0, 0) };
 
     /// <summary>How the cost measurement shows the minimap, whatever its settings say.</summary>
     internal enum Test
@@ -110,11 +114,17 @@ internal sealed class Minimap : IDisposable
         settings.SettingChangedFor(settings.SpanOutdoors, PostSpans);
         settings.SettingChangedFor(settings.SpanIndoors, PostSpans);
         settings.SettingChangedFor(settings.FrameCap, PostFps);
+        settings.SettingChangedFor(settings.HiddenFps, PostDrawing);
+        settings.SettingChangedFor(settings.SyncTiles, PostDrawing);
 
         PostBox();
         PostSpans();
         PostFps();
+        PostDrawing();
         SetLive(false);
+        // Nothing of the window shows until the page's adapter cuts it to the box: a page without the adapter (the
+        // proxy's "Satellite is not reachable") would otherwise cover the whole game picture.
+        created.SetShape(Nothing);
         created.Navigate(proxy.PageUrl("mini"));
         created.Hide();
         Plugin.Log.LogInfo($"minimap created, loading {proxy.PageUrl("mini")}");
@@ -130,7 +140,8 @@ internal sealed class Minimap : IDisposable
         + Span(settings.SpanIndoors, zoomSteps)
         + ",\"spanOut\":"
         + Span(settings.SpanOutdoors, zoomSteps)
-        + "}}";
+        + "},"
+        + settings.DrawingJson().Substring(1);
 
     private string BoxJson() =>
         "{\"corner\":\""
@@ -152,6 +163,8 @@ internal sealed class Minimap : IDisposable
         + "}";
 
     private void PostBox() => hud?.Post("box", BoxJson(), PostOptions.Retain);
+
+    private void PostDrawing() => hud?.Post("drawing", settings.DrawingJson(), PostOptions.Retain);
 
     private void PostSpans() =>
         hud?.Post(

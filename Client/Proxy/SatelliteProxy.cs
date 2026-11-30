@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Security;
@@ -59,6 +60,16 @@ internal sealed class SatelliteProxy : IDisposable
     private readonly Action<string> warn;
     private readonly CancellationTokenSource stop = new();
 
+    // Ports the browser refuses to load anything from (Chromium's net/base/port_util.cc), and 80, which addresses leave
+    // out, so the pages' origin wouldn't be the one the overlays allow.
+    private static readonly HashSet<int> UnusablePorts = new()
+    {
+        1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 80, 87, 95, 101, 102, 103, 104, 109,
+        110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531,
+        532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060,
+        5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+    };
+
     // Tiles come in bursts of dozens; the SSE streams don't count against this, as they never end.
     private readonly SemaphoreSlim slots = new(48);
     private HttpListener listener;
@@ -103,7 +114,12 @@ internal sealed class SatelliteProxy : IDisposable
     /// <summary>Starts listening; false when no port could be had at all.</summary>
     internal bool Start()
     {
-        if (wantedPort > 0 && TryListen(wantedPort, out Exception first) == false)
+        if (UnusablePorts.Contains(wantedPort))
+            warn(
+                $"port {wantedPort} can't be used: the browser refuses it; using a free one instead."
+                    + " Satellite's settings in the overlays will start from their defaults on this origin."
+            );
+        else if (wantedPort > 0 && TryListen(wantedPort, out Exception first) == false)
             warn(
                 $"port {wantedPort} is taken ({first.GetType().Name}: {first.Message}); using a free one instead."
                     + " Satellite's settings in the overlays will start from their defaults on this origin."
@@ -176,6 +192,13 @@ internal sealed class SatelliteProxy : IDisposable
             {
                 break;
             }
+            catch (HttpListenerException ex) when (StillListening())
+            {
+                // One connection gone wrong as it was taken is no reason to stop serving the rest of the session.
+                Warn("listener: " + ex.Message);
+                await Task.Delay(100).ConfigureAwait(false);
+                continue;
+            }
             catch (HttpListenerException ex)
             {
                 Warn("listener stopped: " + ex.Message);
@@ -187,6 +210,18 @@ internal sealed class SatelliteProxy : IDisposable
             }
 
             _ = Serve(context);
+        }
+    }
+
+    private bool StillListening()
+    {
+        try
+        {
+            return !stop.IsCancellationRequested && listener.IsListening;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
         }
     }
 
@@ -202,6 +237,7 @@ internal sealed class SatelliteProxy : IDisposable
                 request.RemoteEndPoint == null
                 || !IPAddress.IsLoopback(request.RemoteEndPoint.Address)
                 || !HostAllowed(request)
+                || !FromOurPages(request)
             )
             {
                 await Refuse(response, 403, "Forbidden").ConfigureAwait(false);
@@ -246,6 +282,23 @@ internal sealed class SatelliteProxy : IDisposable
     {
         string host = request.Headers["Host"];
         return host == "127.0.0.1:" + Port || host == "localhost:" + Port;
+    }
+
+    /// <summary>
+    /// Not asked for by a page of another website. Any page open in the player's own browser can send requests to the
+    /// loopback, and Satellite's server takes them all (delete every recorded raid, change its price mode): on its own
+    /// address its self-signed certificate is in the way, here nothing would be. Browsers say where a request comes
+    /// from: Sec-Fetch-Site (same-origin, or none for an address typed in), and Origin on every POST from a page.
+    /// </summary>
+    private bool FromOurPages(HttpListenerRequest request)
+    {
+        string site = request.Headers["Sec-Fetch-Site"];
+        if (!string.IsNullOrEmpty(site) && site != "same-origin" && site != "none")
+            return false;
+        string origin = request.Headers["Origin"];
+        return string.IsNullOrEmpty(origin)
+            || origin == Origin
+            || origin == "http://localhost:" + Port;
     }
 
     private async Task Forward(HttpListenerRequest request, HttpListenerResponse response)
@@ -307,30 +360,39 @@ internal sealed class SatelliteProxy : IDisposable
                 upstream.Headers["Accept-Language"] = request.Headers["Accept-Language"];
             if (!string.IsNullOrEmpty(request.Headers["If-None-Match"]))
                 upstream.Headers["If-None-Match"] = request.Headers["If-None-Match"];
-            if (DateTime.TryParse(request.Headers["If-Modified-Since"], out DateTime since))
+            if (
+                DateTime.TryParseExact(
+                    request.Headers["If-Modified-Since"],
+                    "r",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                    out DateTime since
+                )
+            )
                 upstream.IfModifiedSince = since;
 
             using (stop.Token.Register(upstream.Abort))
             {
-                if (method == "POST")
-                {
-                    if (!string.IsNullOrEmpty(request.ContentType))
-                        upstream.ContentType = request.ContentType;
-                    if (request.ContentLength64 >= 0)
-                        upstream.ContentLength = request.ContentLength64;
-                    else
-                        upstream.SendChunked = true;
-                    using Stream body = await upstream
-                        .GetRequestStreamAsync()
-                        .ConfigureAwait(false);
-                    await request
-                        .InputStream.CopyToAsync(body, 81920, stop.Token)
-                        .ConfigureAwait(false);
-                }
-
                 HttpWebResponse answer;
                 try
                 {
+                    // (a POST's body goes out first: an SPT server gone away fails there, and gets the same answer)
+                    if (method == "POST")
+                    {
+                        if (!string.IsNullOrEmpty(request.ContentType))
+                            upstream.ContentType = request.ContentType;
+                        if (request.ContentLength64 >= 0)
+                            upstream.ContentLength = request.ContentLength64;
+                        else
+                            upstream.SendChunked = true;
+                        using Stream body = await upstream
+                            .GetRequestStreamAsync()
+                            .ConfigureAwait(false);
+                        await request
+                            .InputStream.CopyToAsync(body, 81920, stop.Token)
+                            .ConfigureAwait(false);
+                    }
+
                     answer = (HttpWebResponse)
                         await upstream.GetResponseAsync().ConfigureAwait(false);
                 }

@@ -30,6 +30,22 @@ internal static class ForegroundProbe
     internal static bool GameInFront =>
         GameWindow != IntPtr.Zero && GetForegroundWindow() == gameWindow;
 
+    /// <summary>
+    /// The game window's inside, in pixels: what WebOverlay sizes a HUD to. Unity's Screen size can be smaller, when the
+    /// game draws a lower resolution than its window and stretches it (borderless below the desktop's resolution).
+    /// </summary>
+    internal static bool TryGameSize(out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+        IntPtr window = GameWindow;
+        if (window == IntPtr.Zero || !GetClientRect(window, out Rect inside))
+            return false;
+        width = inside.Right - inside.Left;
+        height = inside.Bottom - inside.Top;
+        return width > 0 && height > 0;
+    }
+
     private static void Resolve()
     {
         resolved = true;
@@ -59,6 +75,18 @@ internal static class ForegroundProbe
     }
 
     private delegate bool EnumThreadWindowsProc(IntPtr hwnd, IntPtr param);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
