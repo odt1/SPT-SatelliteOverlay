@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds the mod in Release and zips it into dist/<Author>-<Name>-<Version>.zip, ready to extract into an SPT folder.
+    Builds the mod in Release and zips it into dist/<Name>-<Version>.zip, ready to extract into an SPT folder.
 
 .DESCRIPTION
     The zip holds BepInEx/plugins/<Author>-<Name>/ with the dll, README, LICENSE and THIRD-PARTY notices.
@@ -21,10 +21,10 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 dotnet build $project -c Release -nologo -v minimal @extra
 if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
 
-$props = dotnet msbuild $project -nologo -p:Configuration=Release @extra -getProperty:ModAuthor -getProperty:ModName -getProperty:Version | ConvertFrom-Json
+$props = dotnet msbuild $project -nologo -p:Configuration=Release @extra -getProperty:ModName -getProperty:Version | ConvertFrom-Json
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-$zip = Join-Path $dist ('{0}-{1}-{2}.zip' -f $props.Properties.ModAuthor, $props.Properties.ModName, $props.Properties.Version)
+$zip = Join-Path $dist ('{0}-{1}.zip' -f $props.Properties.ModName, $props.Properties.Version)
 if (Test-Path $zip) { Remove-Item $zip }
 # ZipFile writes '/' separators as the zip spec requires; Compress-Archive writes '\', which some extractors mangle.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
