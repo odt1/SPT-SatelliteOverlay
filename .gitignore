@@ -6,3 +6,4 @@ dist/
 .idea/
 *.binlog
 **/Properties/launchSettings.json
+Spt.User.props

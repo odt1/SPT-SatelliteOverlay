@@ -96,6 +96,15 @@ Every key can be changed in F12. The flyout key can be a mouse button too (middl
 
 WebView2 won't open the SPT server's self-signed HTTPS address, so the mod runs a tiny web server on **127.0.0.1:46969** that passes Satellite's pages through from your own SPT server and adds the mod's scripts to them. It answers only to your own PC and only for Satellite's pages. Satellite's page only looks: nothing in the game can be changed from it.
 
+## Build from source
+
+You need the **.NET 10 SDK** and an **SPT 4.1.x install** with Satellite and WebOverlay in it: the mod compiles against the game's, BepInEx's, SPT's and WebOverlay's own DLLs from there. Everything else the build needs is in this repository.
+
+- **Build**: `dotnet build Client -c Release -p:SptPath="D:\Games\SPT"`. Without `SptPath` the build takes the `SPT_PATH` environment variable, then `C:\Games\SPT`.
+- **Set the path once**: put a `Spt.User.props` next to `Directory.Build.props` (git ignores it): `<Project><PropertyGroup><SptPath>D:\Games\SPT</SptPath></PropertyGroup></Project>`.
+- **Debug builds install themselves** into that SPT's `BepInEx/plugins/ODT-SatelliteOverlay/`, and only into a folder they made themselves (it holds a `.spt-toolchain` marker). `-p:SptDeploy=false`, or `<SptDeploy>false</SptDeploy>` in `Spt.User.props`, turns that off.
+- **Release ZIP**: `pwsh tools/package.ps1 -SptPath "D:\Games\SPT"` writes it to `dist/`.
+
 ---
 
 ## Credits

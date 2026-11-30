@@ -2,7 +2,7 @@
 // the keyboard from it, does the mod's FocusShield (Client/Controls/FocusShield.cs, compiled in) stop that and give a
 // stolen focus back, and does WS_EX_LAYERED | WS_EX_TRANSPARENT on the WebOverlayWindow let the mouse through while
 // the page keeps drawing? Drives the installed Anvil-WebOverlay.dll in a .NET host, with a stand-in game window set as
-// WebOverlay's GameWindow and clicks posted to the HUD. Results of 2026-11-30 are in docs/PLAN.md ("0.4.1").
+// WebOverlay's GameWindow and clicks posted to the HUD.
 // Modes: none (off screen), onscreen (pixels too), guardfirst, realclick (real clicks, 0.4.2) and cursor (the cursor
 // shown over an image cursor, 0.4.3). realclick and cursor move the real mouse for a moment and put it back. Run them
 // with WEBVIEW2_USER_DATA_FOLDER set to a scratch folder while the game is up, so the probe gets a browser of its own.
