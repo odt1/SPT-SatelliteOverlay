@@ -16,6 +16,10 @@ using WebOverlay;
 
 internal static class Program
 {
+    // A white disc in a black ring, 32x32, drawn for the probe.
+    private const string CursorPng =
+        "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAX0lEQVR42u2WQQoAIAzD9v9PKx4FYTjL1kkDnpODaM0aMiqE3skTLzJCNqEHOuJKjo4IyZERYfkhIl/+GqGA0gCYnCJCd6BtQPlLSPEXlP+GFHuAYhFRbEKaVSyE+JsJtWRrzet0IpIAAAAASUVORK5CYII=";
+
     private static readonly List<string> pageLog = new();
     private static WndProc gameProc;
     private static HookProc cbtProc;
@@ -54,11 +58,11 @@ internal static class Program
         hud.Ready += () => ready = true;
         hud.Failed += () => failed = true;
         hud.MessageReceived += m => { lock (pageLog) pageLog.Add(m); };
-        // The div has Satellite's own hand as its cursor, as Satellite's page has its own cursors (cursor mode).
-        string hand = Convert.ToBase64String(System.IO.File.ReadAllBytes(@"C:\Projects\SPT\ref\satellite\web\cursors\hand.png"));
+        // The div has an image cursor, as Satellite's page has its own cursors (cursor mode): 32x32 like Satellite's
+        // hand, with the same hotspot.
         hud.LoadHtml("<!doctype html><html><body style='margin:0;background:rgba(0,0,0,0.5)'>"
             + "<input id=f style='position:absolute;left:20px;top:20px;width:200px;height:30px'>"
-            + "<div id=d style='position:absolute;left:20px;top:100px;width:200px;height:100px;background:#335;cursor:url(data:image/png;base64," + hand + ") 7 6, pointer'></div>"
+            + "<div id=d style='position:absolute;left:20px;top:100px;width:200px;height:100px;background:#335;cursor:url(data:image/png;base64," + CursorPng + ") 7 6, pointer'></div>"
             + "<script>const s=m=>window.chrome.webview.postMessage(m);"
             + "window.addEventListener('focus',()=>s('window focus'));window.addEventListener('blur',()=>s('window blur'));"
             + "document.addEventListener('focusin',e=>s('focusin '+e.target.id));"

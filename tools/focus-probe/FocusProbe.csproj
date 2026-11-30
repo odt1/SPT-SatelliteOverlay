@@ -3,14 +3,15 @@
     Out-of-game check of the flyout's focus and click-through handling against the installed WebOverlay.
     Run: dotnet run (project tools/focus-probe, Release), the stand-in game window off screen;
     add the argument "onscreen" to put it in the bottom-right corner and sample pixels too; Program.cs lists the
-    other modes.
+    other modes. It uses the WebOverlay of the SPT the mod builds against (SptPath, see Directory.Build.props), or
+    the one in -p:WebOverlayDir=...
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <WebOverlayDir Condition="'$(WebOverlayDir)' == ''">C:\Games\SPT\BepInEx\plugins\Anvil-WebOverlay</WebOverlayDir>
+    <WebOverlayDir Condition="'$(WebOverlayDir)' == ''">$(SptRoot)BepInEx\plugins\Anvil-WebOverlay</WebOverlayDir>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="Anvil-WebOverlay"><HintPath>$(WebOverlayDir)\Anvil-WebOverlay.dll</HintPath></Reference>
