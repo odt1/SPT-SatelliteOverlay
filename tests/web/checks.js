@@ -2,15 +2,19 @@
 // Edge, with window.overlay stubbed as WebOverlay has it (in the overlay's own document only, as in the game: the
 // flyout's Satellite page must find it in the top document). run.ps1 starts the test host and runs this.
 //
-//   node checks.js <proxy origin> <origin of the proxy with no server> <msedge.exe> [part of a check's name...]
+//   node checks.js <proxy origin> <origin of the proxy with no server> <origin of the file requests>
+//                  <the files' folder> <msedge.exe> [part of a check's name...]
 //
 // Each check runs in a browser context of its own (its own localStorage). The test host's page configs are in
 // host/Program.cs; the values below (box, spans, key) are those.
 'use strict';
+const fs = require('fs');
 const http = require('http');
+const path = require('path');
 const puppeteer = require('puppeteer-core');
 
-const [origin, deadOrigin, edge, ...filters] = process.argv.slice(2);
+// filesOrigin answers the flyout's file requests with the mod's PageFiles over the folder downloads
+const [origin, deadOrigin, filesOrigin, downloads, edge, ...filters] = process.argv.slice(2);
 // the game's own SPT session, as host/Program.cs puts it in the minimap's config
 const OWN_SESSION = '0123456789abcdef01234567';
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -23,7 +27,7 @@ const json = (value) => JSON.stringify(value);
 
 // ---- the stand-in for WebOverlay's window.overlay ------------------------------------------------------------------
 
-function stub() {
+function stub(filesOrigin) {
   // every document: the streams it opens (Satellite's api/stream, with ?session= for the game it follows)
   window.__streams = [];
   const Source = window.EventSource;
@@ -32,13 +36,19 @@ function stub() {
   window.EventSource.prototype = Source.prototype;
   if (window.top !== window) return;
   const handlers = {};
-  const test = { sent: [], shapes: [], handlers, requests: {} };
+  const test = { sent: [], shapes: [], handlers, requests: {}, asked: [] };
   window.__test = test;
   window.overlay = {
     send(channel, payload) { test.sent.push(channel + ':' + payload); },
     on(channel, fn) { (handlers[channel] = handlers[channel] || []).push(fn); },
     off(channel, fn) { const list = handlers[channel] || []; const at = list.indexOf(fn); if (at >= 0) list.splice(at, 1); },
     onRequest(channel, fn) { test.requests[channel] = fn; },
+    // the page asking C#: the test host answers the file requests as Flyout.Create has PageFiles answer them
+    request(channel, payload) {
+      test.asked.push(channel);
+      return fetch(filesOrigin + '/files/' + channel, { method: 'POST', body: payload })
+        .then((r) => (r.ok ? r.text() : null), () => null);
+    },
     setShape(elements) { test.shapes.push(elements.map((el) => el.id || el.tagName)); },
   };
   // what C#'s IWebOverlay.Post does: the payload to every handler of the channel
@@ -51,7 +61,7 @@ async function newPage(context) {
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   await page.setViewport({ width: 2560, height: 1440, deviceScaleFactor: 1 });
-  await page.evaluateOnNewDocument(stub);
+  await page.evaluateOnNewDocument(stub, filesOrigin);
   return page;
 }
 
@@ -93,6 +103,41 @@ const search = (page) => page.sat.evaluate(() => {
 });
 const shut = (page) => page.sat.evaluate(() =>
   ['panel', 'findClear', 'mapMenu'].filter((id) => { const el = document.getElementById(id); return el && !el.hidden; }));
+const satFrame = (page) => page.frames().find((f) => f.url().includes('/satellite/'));
+const helloAgain = (page) =>
+  page.waitForFunction(() => window.__test.sent.some((m) => m.startsWith('flyout:hello')), { timeout: 15000 });
+
+// Satellite's menu open on one of its tabs (presets, settings...)
+async function openTab(page, tab) {
+  if ((await shut(page)).indexOf('panel') < 0) await page.sat.click('#options');
+  await wait(200);
+  await page.sat.click(`#panel button[data-tab="${tab}"]`);
+  await wait(200);
+}
+// Satellite's page in the flyout loaded again with these saved settings
+async function reloadWith(page, prefs) {
+  await clearSent(page);
+  await page.evaluate((p) => {
+    localStorage.setItem('livemap', JSON.stringify(p));
+    document.getElementById('satellite').contentWindow.location.reload();
+  }, prefs);
+  await helloAgain(page);
+  await wait(500);
+  page.sat = satFrame(page);
+}
+// the adapter's question on screen, or null
+const question = (page) => page.sat.evaluate(() => {
+  const d = document.getElementById('ovDialog');
+  if (!d) return null;
+  const input = d.querySelector('input');
+  const note = d.querySelector(':scope > div > small');
+  return {
+    text: d.querySelector('p').textContent, note: note ? note.textContent : '', field: input ? input.value : null,
+    focused: !!input && document.activeElement === input, items: [...d.querySelectorAll('.ovFiles button > span')].map((x) => x.textContent),
+  };
+});
+// the player's own presets as Satellite saved them (the top document has the same origin, so the same storage)
+const myPresets = (page) => page.evaluate(() => (JSON.parse(localStorage.getItem('livemap') || '{}').myPresets || []).map((p) => p.name));
 
 // frames drawn per second over a while
 async function rate(target, ms) {
@@ -102,8 +147,8 @@ async function rate(target, ms) {
   return (s.frames + s.parkedFrames) / (ms / 1000);
 }
 
-function request(base, path, { method = 'GET', headers = {} } = {}) {
-  const url = new URL(path, base);
+function request(base, where, { method = 'GET', headers = {}, body } = {}) {
+  const url = new URL(where, base);
   return new Promise((resolve, reject) => {
     const req = http.request({ host: url.hostname, port: url.port, path: url.pathname + url.search, method, headers }, (res) => {
       let body = '';
@@ -112,7 +157,7 @@ function request(base, path, { method = 'GET', headers = {} } = {}) {
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
     });
     req.on('error', reject);
-    req.end();
+    req.end(body);
   });
 }
 
@@ -387,6 +432,131 @@ check('flyout: Satellite reloading itself', async ({ context }) => {
   const counts = await page.evaluate(() => ['keys', 'state', 'config', 'drawing'].map((c) => window.__test.count(c)));
   expect(json(counts) === json([1, 1, 1, 1]), "the old page's handlers live on (keys, state, config, drawing): " + json(counts));
   noPageErrors(page);
+});
+
+check('flyout: questions in the page: a preset saved, written over and deleted', async ({ context }) => {
+  const page = await openFlyout(context);
+  await openTab(page, 'presets');
+  await clearSent(page);
+  await page.sat.click('#presetSave');
+  await wait(150);
+  let q = await question(page);
+  expect(q && q.field === '' && q.focused, "Save didn't ask for a name in the page: " + json(q));
+  expect((await sent(page)).includes('flyout:typing'), 'the mod was not told the name field has the focus');
+  await keys(page, [], 'Raid A');
+  await keys(page, [['d', 'Enter']]);
+  await wait(300);
+  expect(!(await question(page)), 'Enter left the question up');
+  expect(json(await myPresets(page)) === json(['Raid A']), 'the preset was not saved: ' + json(await myPresets(page)));
+  expect((await page.sat.evaluate(() => document.getElementById('myPresetList').textContent)).includes('Raid A'), 'the new preset is not listed');
+  expect((await sent(page)).includes('flyout:not typing'), 'the mod was not told the name field is gone');
+  // the same name again: Satellite asks whether to put the switches in that one; OK by mouse
+  await page.sat.click('#presetSave');
+  await wait(150);
+  await keys(page, [], 'raid a');
+  await keys(page, [['d', 'Enter']]);
+  await wait(200);
+  q = await question(page);
+  expect(q && q.field === null && q.text.includes('Raid A'), 'no question whether to write over Raid A: ' + json(q));
+  await page.sat.click('#ovDialog .ovOk');
+  await wait(300);
+  expect(json(await myPresets(page)) === json(['raid a']), 'not written over: ' + json(await myPresets(page)));
+  // deleting it: Esc declines, and closes neither Satellite's menu nor the flyout; OK deletes
+  await clearSent(page);
+  await page.sat.click('#myPresetList .presetDel');
+  await wait(150);
+  expect(((await question(page)) || { text: '' }).text.includes('raid a'), 'Delete asked nothing');
+  await keys(page, [['d', 'Escape']]);
+  await wait(150);
+  expect(!(await question(page)) && json(await myPresets(page)) === json(['raid a']), 'Esc did not decline');
+  expect(!(await sent(page)).includes('flyout:close'), 'Esc closed the flyout instead of the question');
+  expect((await shut(page)).includes('panel'), "Esc closed Satellite's menu instead of the question");
+  await page.sat.click('#myPresetList .presetDel');
+  await wait(150);
+  await page.sat.click('#ovDialog .ovOk');
+  await wait(300);
+  expect(json(await myPresets(page)) === json([]), 'not deleted: ' + json(await myPresets(page)));
+  // put away with a question up: declined, and the flyout key closes again
+  await page.sat.click('#presetSave');
+  await wait(150);
+  await post(page, 'state', 'parked');
+  await wait(100);
+  expect(!(await question(page)), 'the question stayed up when the flyout was put away');
+  expect((await sent(page)).slice(-1)[0] === 'flyout:not typing', 'the mod still thinks a text field has the focus');
+  noPageErrors(page);
+});
+
+check('flyout: settings exported to Downloads and imported from there', async ({ context }) => {
+  fs.rmSync(downloads, { recursive: true, force: true });
+  const page = await openFlyout(context);
+  await reloadWith(page, { myPresets: [{ name: 'Exported', patch: {} }] });
+  await openTab(page, 'presets');
+  await page.sat.click('#prefsExport');
+  await page.sat.waitForSelector('#ovDialog', { timeout: 5000 });
+  let q = await question(page);
+  const file = path.join(downloads, 'satellite-settings.json');
+  expect(q.text.startsWith('Saved') && q.note === file, 'Export did not say where it saved: ' + json(q));
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  expect(saved.satellite === 1 && saved.prefs.myPresets[0].name === 'Exported', 'the file is not the settings: ' + json(saved).slice(0, 200));
+  await page.sat.click('#ovDialog .ovOk');
+  await wait(100);
+  // again: never over the first one
+  await page.sat.click('#prefsExport');
+  await page.sat.waitForSelector('#ovDialog', { timeout: 5000 });
+  q = await question(page);
+  expect(q.note === path.join(downloads, 'satellite-settings (1).json'), 'the second export: ' + json(q));
+  await keys(page, [['d', 'Enter']]);
+  await wait(100);
+  expect(!(await question(page)), 'Enter left the message up');
+  // the preset gone; Import brings it back. Only .json files are listed.
+  fs.writeFileSync(path.join(downloads, 'notes.txt'), 'not settings');
+  await reloadWith(page, {});
+  expect(json(await myPresets(page)) === json([]), 'the preset is still there');
+  await openTab(page, 'presets');
+  await page.sat.click('#prefsImport');
+  await page.sat.waitForSelector('#ovDialog .ovFiles button', { timeout: 5000 });
+  q = await question(page);
+  expect(q.note === downloads && json(q.items.slice().sort()) === json(['satellite-settings (1).json', 'satellite-settings.json']),
+    'Import listed: ' + json(q));
+  const fileButton = (name) => page.sat.evaluateHandle((n) =>
+    [...document.querySelectorAll('#ovDialog .ovFiles button')].find((b) => b.firstChild.textContent === n), name);
+  await clearSent(page);
+  await (await fileButton('satellite-settings.json')).asElement().click();
+  await helloAgain(page);
+  page.sat = satFrame(page);
+  // Satellite keeps the page out of sight after its own reload until a map shows, at most 3 s (its index.html)
+  await page.sat.waitForFunction(() => !document.documentElement.classList.contains('swap'), { timeout: 5000 });
+  expect(json(await myPresets(page)) === json(['Exported']), 'Import did not bring the settings back: ' + json(await myPresets(page)));
+  // a file that isn't Satellite's settings: Satellite's own message, in the page
+  fs.writeFileSync(path.join(downloads, 'other.json'), '{"something":"else"}');
+  await openTab(page, 'presets');
+  await page.sat.click('#prefsImport');
+  await page.sat.waitForSelector('#ovDialog .ovFiles button', { timeout: 5000 });
+  await (await fileButton('other.json')).asElement().click();
+  await wait(500);
+  q = await question(page);
+  expect(q && q.text.includes("isn't settings saved by Satellite"), 'no word that the file is not settings: ' + json(q));
+  noPageErrors(page);
+});
+
+check('files: only .json files, by name, in the folder', async () => {
+  fs.rmSync(downloads, { recursive: true, force: true });
+  const ask = async (what, body) => JSON.parse((await request(filesOrigin, '/files/' + what, { method: 'POST', body })).body);
+  expect((await ask('list-files', '')).files.length === 0, 'a folder not made yet does not list empty');
+  expect((await ask('save-file', 'run.exe\nx')).error, 'an .exe was saved');
+  expect((await ask('save-file', 'CON.json\nx')).error, 'a device name was saved');
+  expect((await ask('save-file', 'no newline')).error, 'a save with no name was taken');
+  const up = await ask('save-file', '..\\..\\up.json\n{"a":"ü"}');
+  expect(up.path === path.join(downloads, 'up.json'), 'a name with folders in it went elsewhere: ' + json(up));
+  expect((await ask('open-file', '..\\up.json')).error, 'a path was opened');
+  expect((await ask('open-file', 'gone.json')).error, 'a file not there was opened');
+  const opened = await ask('open-file', 'up.json');
+  expect(opened.text === '{"a":"ü"}', 'the text came back as ' + json(opened));
+  fs.writeFileSync(path.join(downloads, 'big.json'), Buffer.alloc(4 * 1024 * 1024 + 1, 32));
+  expect((await ask('open-file', 'big.json')).error, 'a file over 4 MB was opened');
+  fs.writeFileSync(path.join(downloads, 'x.jsonx'), '{}');
+  const list = await ask('list-files', '');
+  expect(list.folder === downloads && json(list.files.map((f) => f.name).sort()) === json(['big.json', 'up.json']), 'listed: ' + json(list));
 });
 
 check('drawing: redraws while hidden', async ({ context }) => {

@@ -54,8 +54,10 @@ $built = dotnet build (Join-Path $here 'host') -c Release -nologo -v quiet 2>&1
 if ($LASTEXITCODE -ne 0) { $built; throw 'The test host did not build.' }
 
 $log = Join-Path ([IO.Path]::GetTempPath()) "satelliteoverlay-webtest-$PID.log"
+# the flyout's Downloads folder for the checks: the files Export saves and Import lists
+$downloads = Join-Path ([IO.Path]::GetTempPath()) "satelliteoverlay-webtest-$PID-downloads"
 $start = [Diagnostics.ProcessStartInfo]::new('dotnet')
-foreach ($arg in @((Join-Path $here 'host\bin\Release\net10.0\WebTestHost.dll'), $SatelliteWeb, (Join-Path $root 'Client\Web'), $log)) {
+foreach ($arg in @((Join-Path $here 'host\bin\Release\net10.0\WebTestHost.dll'), $SatelliteWeb, (Join-Path $root 'Client\Web'), $log, $downloads)) {
     $start.ArgumentList.Add($arg)
 }
 $start.UseShellExecute = $false
@@ -67,15 +69,17 @@ $code = 1
 try {
     $origin = $null
     $dead = $null
-    while (-not ($origin -and $dead)) {
+    $files = $null
+    while (-not ($origin -and $dead -and $files)) {
         $line = $server.StandardOutput.ReadLine()
         if ($null -eq $line) { throw 'The test host stopped before it was ready.' }
         if ($line.StartsWith('ORIGIN ')) { $origin = $line.Substring(7) }
         elseif ($line.StartsWith('DEAD ')) { $dead = $line.Substring(5) }
+        elseif ($line.StartsWith('FILES ')) { $files = $line.Substring(6) }
     }
     Write-Host "Satellite's page from $SatelliteWeb, through the proxy at $origin`n"
     Push-Location $here
-    try { node checks.js $origin $dead $Edge @Only } finally { Pop-Location }
+    try { node checks.js $origin $dead $files $downloads $Edge @Only } finally { Pop-Location }
     $code = $LASTEXITCODE
 }
 finally {
@@ -87,5 +91,6 @@ finally {
         if ($warnings) { Write-Host "`nThe proxy warned:"; $warnings | ForEach-Object { "  $_" } }
         Remove-Item $log
     }
+    if (Test-Path $downloads) { Remove-Item $downloads -Recurse }
 }
 exit $code

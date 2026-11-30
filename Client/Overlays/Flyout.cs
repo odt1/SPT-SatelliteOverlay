@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Concurrent;
-using System.Globalization;
 using System.Text;
 using BepInEx.Configuration;
 using SatelliteOverlay.Client.Controls;
@@ -138,6 +137,16 @@ internal sealed class Flyout : IDisposable
                 inbox.Enqueue(() => OnPage(payload));
         };
         created.PageLoaded += () => inbox.Enqueue(OnPageLoaded);
+        // Export and Import of Satellite's settings, asked for by adapter-panel.js; answered on WebOverlay's thread, so
+        // the log lines go through the inbox.
+        var files = new PageFiles(
+            PageFiles.DownloadsFolder(),
+            m => inbox.Enqueue(() => Plugin.Log.LogInfo("flyout: " + m)),
+            m => inbox.Enqueue(() => Plugin.Log.LogWarning("flyout: " + m))
+        );
+        created.OnRequest("save-file", files.Save);
+        created.OnRequest("list-files", _ => files.List());
+        created.OnRequest("open-file", files.Open);
         settings.SettingChangedFor(settings.FlyoutSize, Layout);
         settings.SettingChangedFor(settings.FlyoutOpacity, Layout);
         settings.SettingChangedFor(settings.HiddenFps, PostDrawing);
@@ -468,7 +477,7 @@ internal sealed class Flyout : IDisposable
                 + ",\"a\":"
                 + Bool(alt)
                 + ",\"t\":"
-                + JsonString(typed ?? "")
+                + Json.String(typed ?? "")
                 + "}"
         );
     }
@@ -481,22 +490,6 @@ internal sealed class Flyout : IDisposable
     }
 
     private static string Bool(bool value) => value ? "true" : "false";
-
-    private static string JsonString(string text)
-    {
-        var json = new StringBuilder(text.Length + 2).Append('"');
-        foreach (char c in text)
-        {
-            if (c == '"' || c == '\\')
-                json.Append('\\').Append(c);
-            else if (c < ' ')
-                json.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
-            else
-                json.Append(c);
-        }
-
-        return json.Append('"').ToString();
-    }
 
     private void OnPage(string payload)
     {

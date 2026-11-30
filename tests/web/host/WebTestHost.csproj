@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     The browser checks' test host (see run.ps1 next to this folder): a stand-in SPT server serving a Satellite web
-    folder, and the mod's own proxy in front of it. Compiles Client/Proxy/SatelliteProxy.cs as it is.
+    folder, and the mod's own proxy in front of it. Compiles Client/Proxy/SatelliteProxy.cs and the flyout's
+    PageFiles.cs as they are.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -13,5 +14,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\..\Client\Proxy\SatelliteProxy.cs" Link="SatelliteProxy.cs" />
+    <Compile Include="..\..\..\Client\Overlays\PageFiles.cs" Link="PageFiles.cs" />
+    <Compile Include="..\..\..\Client\Overlays\Json.cs" Link="Json.cs" />
   </ItemGroup>
 </Project>

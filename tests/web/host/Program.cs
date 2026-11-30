@@ -3,15 +3,20 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Threading.Tasks;
+using SatelliteOverlay.Client.Overlays;
 using SatelliteOverlay.Client.Proxy;
 
 // The browser checks' test host: a stand-in SPT server that serves a Satellite web folder under /satellite/ (its api
 // answers 404, as for a server with no game reporting), and the mod's own proxy in front of it, with the adapters read
-// straight from Client/Web, so edits there need no rebuild. A second proxy points at a server that isn't there.
+// straight from Client/Web, so edits there need no rebuild. A second proxy points at a server that isn't there. The
+// stand-in server also answers the flyout's file requests (POST /files/save-file, list-files, open-file) with the mod's
+// own PageFiles over a scratch folder, for the stand-in of window.overlay.request in checks.js.
 //
-// args: <Satellite web folder> <Client/Web folder> <log file>
-// Prints "ORIGIN <proxy origin>" and "DEAD <origin of the proxy with no server>", then runs until its input ends.
+// args: <Satellite web folder> <Client/Web folder> <log file> <folder for the files>
+// Prints "ORIGIN <proxy origin>", "DEAD <origin of the proxy with no server>" and "FILES <origin of the file
+// requests>", then runs until its input ends.
 
 internal static class Program
 {
@@ -45,9 +50,9 @@ internal static class Program
 
     private static int Main(string[] args)
     {
-        if (args.Length != 3)
+        if (args.Length != 4)
         {
-            Console.Error.WriteLine("usage: WebTestHost <Satellite web folder> <Client/Web folder> <log file>");
+            Console.Error.WriteLine("usage: WebTestHost <Satellite web folder> <Client/Web folder> <log file> <folder for the files>");
             return 2;
         }
 
@@ -60,11 +65,12 @@ internal static class Program
                 log.WriteLine(line);
         }
 
+        var files = new PageFiles(Path.GetFullPath(args[3]), m => Log("INFO files: " + m), m => Log("INFO files: " + m));
         int serverPort = FreePort();
         var server = new HttpListener();
         server.Prefixes.Add($"http://127.0.0.1:{serverPort}/");
         server.Start();
-        _ = Task.Run(() => ServeStatic(server, satellite, Log));
+        _ = Task.Run(() => ServeStatic(server, satellite, files, Log));
 
         byte[] Asset(string name)
         {
@@ -87,6 +93,7 @@ internal static class Program
 
         Console.WriteLine("ORIGIN " + proxy.Origin);
         Console.WriteLine("DEAD " + dead.Origin);
+        Console.WriteLine($"FILES http://127.0.0.1:{serverPort}");
         Console.Out.Flush();
         Console.In.ReadToEnd();
         proxy.Dispose();
@@ -104,7 +111,7 @@ internal static class Program
         return port;
     }
 
-    private static async Task ServeStatic(HttpListener server, string root, Action<string> log)
+    private static async Task ServeStatic(HttpListener server, string root, PageFiles files, Action<string> log)
     {
         while (server.IsListening)
         {
@@ -118,16 +125,46 @@ internal static class Program
                 return;
             }
 
-            _ = Handle(context, root, log);
+            _ = Handle(context, root, files, log);
         }
     }
 
-    private static async Task Handle(HttpListenerContext context, string root, Action<string> log)
+    private static async Task Handle(HttpListenerContext context, string root, PageFiles files, Action<string> log)
     {
         try
         {
             HttpListenerResponse response = context.Response;
             string path = Uri.UnescapeDataString(context.Request.Url.AbsolutePath);
+            if (path.StartsWith("/files/", StringComparison.Ordinal) && context.Request.HttpMethod == "POST")
+            {
+                string payload;
+                using (var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8))
+                    payload = await reader.ReadToEndAsync();
+                // as Flyout.Create hands the requests to PageFiles
+                string answer = path.Substring("/files/".Length) switch
+                {
+                    "save-file" => files.Save(payload),
+                    "list-files" => files.List(),
+                    "open-file" => files.Open(payload),
+                    _ => null,
+                };
+                if (answer == null)
+                {
+                    response.StatusCode = 404;
+                    response.Close();
+                    return;
+                }
+
+                byte[] reply = Encoding.UTF8.GetBytes(answer);
+                // the page asking is the proxy's, another origin
+                response.AddHeader("Access-Control-Allow-Origin", "*");
+                response.ContentType = "application/json; charset=utf-8";
+                response.ContentLength64 = reply.Length;
+                await response.OutputStream.WriteAsync(reply, 0, reply.Length);
+                response.Close();
+                return;
+            }
+
             string file = null;
             if (path.StartsWith("/satellite/", StringComparison.Ordinal))
             {
