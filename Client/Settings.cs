@@ -172,7 +172,7 @@ internal sealed class Settings
             Flyout,
             "Floor down key",
             new KeyboardShortcut(KeyCode.Mouse3),
-            "While the flyout is up (peek or in use): the next floor down, as Satellite's [ key. The default is the back side button. While the flyout is up the game doesn't hear this key."
+            "While the flyout is up (peek or in use): the next floor down, as Satellite's [ key; from the lowest floor, the whole map from above (Floor up goes back in). The default is the back side button. While the flyout is up the game doesn't hear this key."
         );
         HoldThreshold = config.Bind(
             Flyout,

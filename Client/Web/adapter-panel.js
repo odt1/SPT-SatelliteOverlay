@@ -28,20 +28,77 @@
 
   // ---- the floor keys -------------------------------------------------------------------------------------------------
   // While the flyout is up, the mod's floor keys (the mouse's side buttons by default) step through the floors of the
-  // building Satellite shows, as the arrows of its floor badge do: the mod sends 'up' or 'down'. A floor picked with
-  // them goes back to the player's own when the flyout is put away, so the next peek opens on the floor the player is
-  // on; a floor picked with Satellite's own badge or its [ ] keys is kept, as Satellite keeps it.
+  // building Satellite shows, as the arrows of its floor badge do: the mod sends 'up' or 'down'. Down from the lowest
+  // floor is the whole map from above (Satellite's Floor setting "From above", while the flyout is up), and up from
+  // there the building again, on its lowest floor. A floor picked with them goes back to the player's own when the
+  // flyout is put away, so the next peek opens on the floor the player is on; a floor picked with Satellite's own
+  // badge or its [ ] keys is kept, as Satellite keeps it.
   let floorButtons = Array.isArray(cfg.floorButtons) ? cfg.floorButtons : [];
   let keyFloor = false; // the floor shown was last picked with the floor keys
+  // The Floor setting the floor keys put on "From above" ('auto' or a floor's number), or null. Satellite saves the
+  // setting, so it's kept in the page's storage too: should the page go before it's put back (the game shut with the
+  // flyout up), it's put back here, before Satellite reads its settings.
+  const ABOVE = 'satelliteOverlay.floorAbove';
+  let above = null, lowestWait = 0;
+  try {
+    const was = localStorage.getItem(ABOVE);
+    if (was !== null) {
+      const prefs = JSON.parse(localStorage.getItem('livemap') || '{}') || {};
+      if (prefs.floor === 0) { prefs.floor = was === 'auto' ? was : +was; localStorage.setItem('livemap', JSON.stringify(prefs)); }
+      localStorage.removeItem(ABOVE);
+    }
+  } catch (e) { /* no storage */ }
+  const forgetAbove = () => { above = null; try { localStorage.removeItem(ABOVE); } catch (e) { /* no storage */ } };
+  // Satellite's own Floor list in its settings, set as the player would: its handler saves it and draws the map again
+  function floorSetting(value) {
+    const pick = document.getElementById('optFloor');
+    if (!pick) return false;
+    const was = pick.value;
+    pick.value = value;
+    // (a map without floors has no list to pick from)
+    if (pick.value !== value) { pick.value = was; return false; }
+    pick.dispatchEvent(new Event('change'));
+    return true;
+  }
+  function leaveAbove() {
+    if (above === null) return;
+    // (not put back: it's left to the next page load)
+    if (!floorSetting(above)) { above = null; return; }
+    forgetAbove();
+  }
+  // up from above: the lowest floor, once Satellite shows the building (it waits a moment before it shows a floor)
+  function lowestFloor(tries) {
+    const badge = document.getElementById('floorBadge'), down = document.getElementById('floorDown');
+    if (!badge || !down) return;
+    if (badge.hidden) { if (tries > 0) lowestWait = setTimeout(() => lowestFloor(tries - 1), 50); return; }
+    for (let i = 0; i < 50 && !down.disabled; i++) down.click();
+  }
   function floorKey(direction) {
+    const badge = document.getElementById('floorBadge');
     const arrow = document.getElementById(direction === 'up' ? 'floorUp' : 'floorDown');
-    if (!arrow) return;
-    // (no building with floors shown, or no floor that way: Satellite's step does nothing, or the arrow is disabled and
-    // takes no click)
-    arrow.click();
-    keyFloor = true;
+    if (!badge || !arrow) return;
+    clearTimeout(lowestWait);
+    if (!badge.hidden) {
+      const pick = document.getElementById('optFloor');
+      if (direction === 'down' && arrow.disabled && above === null && pick && pick.value !== '0') {
+        const was = pick.value;
+        if (!floorSetting('0')) return;
+        above = was;
+        try { localStorage.setItem(ABOVE, was); } catch (e) { /* no storage */ }
+      } else {
+        // (no floor that way: the arrow is disabled and takes no click)
+        arrow.click();
+      }
+      keyFloor = true;
+    } else if (direction === 'up' && above !== null) {
+      leaveAbove();
+      lowestFloor(20);
+      keyFloor = true;
+    }
   }
   function dropKeyFloor() {
+    clearTimeout(lowestWait);
+    leaveAbove();
     if (!keyFloor) return;
     keyFloor = false;
     // the badge's floor name, pressed: Satellite goes back to the floor it would show by itself
@@ -50,6 +107,10 @@
   }
   document.addEventListener('click', (e) => {
     if (e.isTrusted && e.target instanceof Element && e.target.closest('#floorBadge')) keyFloor = false;
+  }, true);
+  // the Floor setting changed by the player meanwhile is theirs
+  document.addEventListener('change', (e) => {
+    if (e.isTrusted && e.target instanceof Element && e.target.id === 'optFloor' && above !== null) forgetAbove();
   }, true);
   // A mouse button that is a floor key is the mod's: Satellite would take it for a press on the map (it doesn't ask
   // which button was pressed), and the browser for back or forward. (In headless Edge the back button takes a page or
@@ -360,7 +421,7 @@
 
   // The mod sends the state and the key again on hello: this page loads after flyout.html, where they first arrived.
   const hello = () => {
-    const missing = ['stage', 'panel', 'findClear', 'mapMenu', 'floorUp', 'floorDown', 'floorText'].filter((id) => !document.getElementById(id));
+    const missing = ['stage', 'panel', 'findClear', 'mapMenu', 'floorBadge', 'floorUp', 'floorDown', 'floorText', 'optFloor'].filter((id) => !document.getElementById(id));
     send(missing.length ? 'hello missing=' + missing.join(',') : 'hello');
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hello, { once: true });

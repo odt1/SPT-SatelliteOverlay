@@ -442,6 +442,8 @@ check("flyout: floor keys press Satellite's floor arrows, and their floor goes w
   const pressed = () => page.sat.evaluate(() => window.__floor.splice(0));
   await page.sat.evaluate(() => {
     window.__floor = [];
+    // (as Satellite has it while a building's floor is shown)
+    document.getElementById('floorBadge').hidden = false;
     for (const id of ['floorUp', 'floorDown', 'floorText']) {
       const el = document.getElementById(id);
       // (an arrow is disabled while there's no floor that way; with no map there's no telling)
@@ -465,7 +467,6 @@ check("flyout: floor keys press Satellite's floor arrows, and their floor goes w
   // a floor then picked with Satellite's own badge or its ] key is kept
   await post(page, 'state', 'live');
   await post(page, 'floor', 'up');
-  await page.sat.evaluate(() => { document.getElementById('floorBadge').hidden = false; });
   await page.sat.click('#floorDown');
   await post(page, 'state', 'parked');
   await wait(100);
@@ -478,6 +479,70 @@ check("flyout: floor keys press Satellite's floor arrows, and their floor goes w
   await wait(100);
   got = await pressed();
   expect(json(got) === json(['floorDown']), "a floor picked with Satellite's ] key was dropped: " + json(got));
+  noPageErrors(page);
+});
+
+check('flyout: floor down from the lowest floor is the map from above, and up goes back in', async ({ context }) => {
+  const page = await openFlyout(context);
+  const pressed = () => page.sat.evaluate(() => window.__floor.splice(0));
+  const marked = () => page.evaluate(() => localStorage.getItem('satelliteOverlay.floorAbove'));
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('livemap') || '{}').floor);
+  // Satellite's Floor setting as a map with floors lists it, on Auto; the player's own floor shown, the lowest
+  await page.sat.evaluate(() => {
+    window.__floor = [];
+    const pick = document.getElementById('optFloor');
+    for (const v of ['auto', '0', '2', '1']) { const o = document.createElement('option'); o.value = v; pick.appendChild(o); }
+    pick.value = 'auto';
+    pick.addEventListener('change', () => window.__floor.push('optFloor ' + pick.value));
+    document.getElementById('floorBadge').hidden = false;
+    document.getElementById('floorDown').disabled = true;
+    for (const id of ['floorUp', 'floorDown', 'floorText']) document.getElementById(id).addEventListener('click', () => window.__floor.push(id));
+  });
+  await post(page, 'floor', 'down');
+  let got = await pressed();
+  expect(json(got) === json(['optFloor 0']), 'down from the lowest floor: ' + json(got));
+  expect((await marked()) === 'auto', 'the setting to put back was not kept: ' + json(await marked()));
+  // Satellite then shows the map from above, with no floor badge: down again does nothing
+  await page.sat.evaluate(() => { document.getElementById('floorBadge').hidden = true; });
+  await post(page, 'floor', 'down');
+  got = await pressed();
+  expect(got.length === 0, 'down from above: ' + json(got));
+  // up: the setting back, and once Satellite shows the building again (on the player's floor, two over the lowest),
+  // its lowest floor
+  await page.sat.evaluate(() => {
+    let over = 2;
+    const down = document.getElementById('floorDown');
+    down.disabled = false;
+    down.addEventListener('click', () => { if (--over === 0) down.disabled = true; });
+  });
+  await post(page, 'floor', 'up');
+  await page.sat.evaluate(() => setTimeout(() => { document.getElementById('floorBadge').hidden = false; }, 150));
+  await wait(400);
+  got = await pressed();
+  expect(json(got) === json(['optFloor auto', 'floorDown', 'floorDown']), 'up from above: ' + json(got));
+  expect((await marked()) === null, 'the setting put back is still marked to put back');
+  await post(page, 'state', 'parked');
+  await wait(100);
+  got = await pressed();
+  expect(json(got) === json(['floorText']), "put away, Satellite's own floor was not asked back: " + json(got));
+  // put away while above: the setting back
+  await post(page, 'state', 'live');
+  await post(page, 'floor', 'down');
+  await post(page, 'state', 'parked');
+  await wait(100);
+  got = await pressed();
+  expect(json(got) === json(['optFloor 0', 'optFloor auto', 'floorText']), 'put away from above: ' + json(got));
+  expect((await marked()) === null && (await saved()) === 'auto', 'put away from above, Satellite saved ' + json(await saved()));
+  // the player's own setting "From above" (a building pressed open shows a floor): nothing further down
+  await page.sat.evaluate(() => { document.getElementById('optFloor').value = '0'; });
+  await post(page, 'state', 'live');
+  await post(page, 'floor', 'down');
+  got = await pressed();
+  expect(got.length === 0, 'down from the lowest floor with the setting on From above: ' + json(got));
+  // the page gone while above (the game shut with the flyout up): the setting is put back as it loads again
+  await page.evaluate(() => localStorage.setItem('satelliteOverlay.floorAbove', '2'));
+  await reloadWith(page, { floor: 0 });
+  expect((await saved()) === 2 && (await marked()) === null, 'loaded again after above, the setting is ' + json(await saved()));
   noPageErrors(page);
 });
 
