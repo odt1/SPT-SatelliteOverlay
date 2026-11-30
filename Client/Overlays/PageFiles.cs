@@ -1,14 +1,13 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
 
 namespace SatelliteOverlay.Client.Overlays;
 
 /// <summary>
-/// The files Satellite's page saves and opens in the flyout (Export and Import of its settings), kept in the player's
-/// Downloads folder, where a browser puts them.
+/// The files Satellite's page saves and opens in the flyout (Export and Import of its settings), kept in the mod's own
+/// folder (BepInEx/plugins/ODT-SatelliteOverlay).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -16,8 +15,7 @@ namespace SatelliteOverlay.Client.Overlays;
 /// WebOverlay blocks a page's downloads, and a file picker would be a window of its own over the game, taking the
 /// keyboard from it. So adapter-panel.js asks the mod over the flyout's requests instead: <c>save-file</c> (the name, a
 /// newline, the text), <c>list-files</c> and <c>open-file</c> (a name), each answered in JSON, with <c>error</c> when it
-/// failed. The same folder as a browser's means a file saved from Satellite in a browser opens in the flyout too, and
-/// the other way around.
+/// failed. A file saved from Satellite in a browser opens in the flyout once it is copied into that folder.
 /// </para>
 /// <para>
 /// Only .json files of at most 4 MB, and only in that one folder: what the page sends is a name, never a path. No Unity
@@ -46,33 +44,6 @@ internal sealed class PageFiles
         this.folder = folder;
         this.info = info;
         this.warn = warn;
-    }
-
-    /// <summary>The player's Downloads folder, also when they moved it.</summary>
-    internal static string DownloadsFolder()
-    {
-        try
-        {
-            var downloads = new Guid("374DE290-123F-4565-9164-39C4925E467B");
-            int result = SHGetKnownFolderPath(ref downloads, 0, IntPtr.Zero, out IntPtr path);
-            try
-            {
-                if (result == 0 && path != IntPtr.Zero)
-                    return Marshal.PtrToStringUni(path);
-            }
-            finally
-            {
-                // freed whether the call succeeded or not
-                if (path != IntPtr.Zero)
-                    Marshal.FreeCoTaskMem(path);
-            }
-        }
-        catch (Exception)
-        {
-            // no shell32 to ask: the usual place
-        }
-
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
     }
 
     /// <summary><c>save-file</c>: "name\ntext". Never over a file already there: "name (1).json", as a browser does.</summary>
@@ -165,7 +136,7 @@ internal sealed class PageFiles
     {
         string name = CleanName(payload ?? "");
         if (name == null || name != payload)
-            return Error("only .json files of the Downloads folder can be opened");
+            return Error("only .json files of the mod's folder can be opened");
         string path = Path.Combine(folder, name);
         try
         {
@@ -207,7 +178,4 @@ internal sealed class PageFiles
         warn("a file for Satellite's page: " + message);
         return "{\"error\":" + Json.String(message) + "}";
     }
-
-    [DllImport("shell32.dll")]
-    private static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
 }

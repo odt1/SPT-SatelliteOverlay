@@ -142,10 +142,10 @@ internal sealed class Flyout : IDisposable
                 inbox.Enqueue(() => OnPage(payload));
         };
         created.PageLoaded += () => inbox.Enqueue(OnPageLoaded);
-        // Export and Import of Satellite's settings, asked for by adapter-panel.js; answered on WebOverlay's thread, so
-        // the log lines go through the inbox.
+        // Export and Import of Satellite's settings, asked for by adapter-panel.js, kept in the mod's own folder (where
+        // this dll is); answered on WebOverlay's thread, so the log lines go through the inbox.
         var files = new PageFiles(
-            PageFiles.DownloadsFolder(),
+            System.IO.Path.GetDirectoryName(typeof(Plugin).Assembly.Location),
             m => inbox.Enqueue(() => Plugin.Log.LogInfo("flyout: " + m)),
             m => inbox.Enqueue(() => Plugin.Log.LogWarning("flyout: " + m))
         );

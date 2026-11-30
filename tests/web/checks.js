@@ -13,8 +13,9 @@ const http = require('http');
 const path = require('path');
 const puppeteer = require('puppeteer-core');
 
-// filesOrigin answers the flyout's file requests with the mod's PageFiles over the folder downloads
-const [origin, deadOrigin, filesOrigin, downloads, edge, ...filters] = process.argv.slice(2);
+// filesOrigin answers the flyout's file requests with the mod's PageFiles over the folder modFolder (the mod's own
+// folder in the game)
+const [origin, deadOrigin, filesOrigin, modFolder, edge, ...filters] = process.argv.slice(2);
 // the game's own SPT session, as host/Program.cs puts it in the minimap's config
 const OWN_SESSION = '0123456789abcdef01234567';
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -578,15 +579,15 @@ check('flyout: questions in the page: a preset saved, written over and deleted',
   noPageErrors(page);
 });
 
-check('flyout: settings exported to Downloads and imported from there', async ({ context }) => {
-  fs.rmSync(downloads, { recursive: true, force: true });
+check("flyout: settings exported to the mod's folder and imported from there", async ({ context }) => {
+  fs.rmSync(modFolder, { recursive: true, force: true });
   const page = await openFlyout(context);
   await reloadWith(page, { myPresets: [{ name: 'Exported', patch: {} }] });
   await openTab(page, 'presets');
   await page.sat.click('#prefsExport');
   await page.sat.waitForSelector('#ovDialog', { timeout: 5000 });
   let q = await question(page);
-  const file = path.join(downloads, 'satellite-settings.json');
+  const file = path.join(modFolder, 'satellite-settings.json');
   expect(q.text.startsWith('Saved') && q.note === file, 'Export did not say where it saved: ' + json(q));
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
   expect(saved.satellite === 1 && saved.prefs.myPresets[0].name === 'Exported', 'the file is not the settings: ' + json(saved).slice(0, 200));
@@ -596,19 +597,19 @@ check('flyout: settings exported to Downloads and imported from there', async ({
   await page.sat.click('#prefsExport');
   await page.sat.waitForSelector('#ovDialog', { timeout: 5000 });
   q = await question(page);
-  expect(q.note === path.join(downloads, 'satellite-settings (1).json'), 'the second export: ' + json(q));
+  expect(q.note === path.join(modFolder, 'satellite-settings (1).json'), 'the second export: ' + json(q));
   await keys(page, [['d', 'Enter']]);
   await wait(100);
   expect(!(await question(page)), 'Enter left the message up');
   // the preset gone; Import brings it back. Only .json files are listed.
-  fs.writeFileSync(path.join(downloads, 'notes.txt'), 'not settings');
+  fs.writeFileSync(path.join(modFolder, 'notes.txt'), 'not settings');
   await reloadWith(page, {});
   expect(json(await myPresets(page)) === json([]), 'the preset is still there');
   await openTab(page, 'presets');
   await page.sat.click('#prefsImport');
   await page.sat.waitForSelector('#ovDialog .ovFiles button', { timeout: 5000 });
   q = await question(page);
-  expect(q.note === downloads && json(q.items.slice().sort()) === json(['satellite-settings (1).json', 'satellite-settings.json']),
+  expect(q.note === modFolder && json(q.items.slice().sort()) === json(['satellite-settings (1).json', 'satellite-settings.json']),
     'Import listed: ' + json(q));
   const fileButton = (name) => page.sat.evaluateHandle((n) =>
     [...document.querySelectorAll('#ovDialog .ovFiles button')].find((b) => b.firstChild.textContent === n), name);
@@ -620,7 +621,7 @@ check('flyout: settings exported to Downloads and imported from there', async ({
   await page.sat.waitForFunction(() => !document.documentElement.classList.contains('swap'), { timeout: 5000 });
   expect(json(await myPresets(page)) === json(['Exported']), 'Import did not bring the settings back: ' + json(await myPresets(page)));
   // a file that isn't Satellite's settings: Satellite's own message, in the page
-  fs.writeFileSync(path.join(downloads, 'other.json'), '{"something":"else"}');
+  fs.writeFileSync(path.join(modFolder, 'other.json'), '{"something":"else"}');
   await openTab(page, 'presets');
   await page.sat.click('#prefsImport');
   await page.sat.waitForSelector('#ovDialog .ovFiles button', { timeout: 5000 });
@@ -632,23 +633,23 @@ check('flyout: settings exported to Downloads and imported from there', async ({
 });
 
 check('files: only .json files, by name, in the folder', async () => {
-  fs.rmSync(downloads, { recursive: true, force: true });
+  fs.rmSync(modFolder, { recursive: true, force: true });
   const ask = async (what, body) => JSON.parse((await request(filesOrigin, '/files/' + what, { method: 'POST', body })).body);
   expect((await ask('list-files', '')).files.length === 0, 'a folder not made yet does not list empty');
   expect((await ask('save-file', 'run.exe\nx')).error, 'an .exe was saved');
   expect((await ask('save-file', 'CON.json\nx')).error, 'a device name was saved');
   expect((await ask('save-file', 'no newline')).error, 'a save with no name was taken');
   const up = await ask('save-file', '..\\..\\up.json\n{"a":"ü"}');
-  expect(up.path === path.join(downloads, 'up.json'), 'a name with folders in it went elsewhere: ' + json(up));
+  expect(up.path === path.join(modFolder, 'up.json'), 'a name with folders in it went elsewhere: ' + json(up));
   expect((await ask('open-file', '..\\up.json')).error, 'a path was opened');
   expect((await ask('open-file', 'gone.json')).error, 'a file not there was opened');
   const opened = await ask('open-file', 'up.json');
   expect(opened.text === '{"a":"ü"}', 'the text came back as ' + json(opened));
-  fs.writeFileSync(path.join(downloads, 'big.json'), Buffer.alloc(4 * 1024 * 1024 + 1, 32));
+  fs.writeFileSync(path.join(modFolder, 'big.json'), Buffer.alloc(4 * 1024 * 1024 + 1, 32));
   expect((await ask('open-file', 'big.json')).error, 'a file over 4 MB was opened');
-  fs.writeFileSync(path.join(downloads, 'x.jsonx'), '{}');
+  fs.writeFileSync(path.join(modFolder, 'x.jsonx'), '{}');
   const list = await ask('list-files', '');
-  expect(list.folder === downloads && json(list.files.map((f) => f.name).sort()) === json(['big.json', 'up.json']), 'listed: ' + json(list));
+  expect(list.folder === modFolder && json(list.files.map((f) => f.name).sort()) === json(['big.json', 'up.json']), 'listed: ' + json(list));
 });
 
 check('drawing: redraws while hidden', async ({ context }) => {

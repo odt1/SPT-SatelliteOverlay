@@ -209,7 +209,7 @@
   // ---- files: Export and Import of Satellite's settings -------------------------------------------------------------
   // In a browser, Export downloads satellite-settings.json and Import opens the browser's file picker. In the flyout
   // WebOverlay blocks the download, and a file picker would be a window over the game that takes the keyboard from it.
-  // So the mod keeps the files, in the player's Downloads folder (PageFiles.cs), and the picker is a list in the page.
+  // So the mod keeps the files, in its own folder (PageFiles.cs), and the picker is a list in the page.
   // Only .json files: Satellite's settings.
   const parsed = (text) => { try { return JSON.parse(text); } catch (e) { return null; } };
   const request = (channel, payload) =>
@@ -226,7 +226,7 @@
     let text = null;
     try { text = await (await fetch(href)).text(); } catch (e) { /* said below */ }
     const answer = text === null ? null : await request('save-file', name + '\n' + text);
-    if (answer && answer.path) ask({ text: 'Saved to your Downloads folder.', note: answer.path });
+    if (answer && answer.path) ask({ text: "Saved to the mod's folder.", note: answer.path });
     else ask({ text: 'Not saved: ' + why(answer) + '.' });
   }
 
@@ -238,9 +238,9 @@
   async function pickFile(input) {
     const list = await request('list-files', '');
     if (!list || !Array.isArray(list.files)) { ask({ text: 'No files to open: ' + why(list) + '.' }); return; }
-    if (!list.files.length) { ask({ text: 'There are no .json files in your Downloads folder. Export saves them there.', note: list.folder }); return; }
+    if (!list.files.length) { ask({ text: "There are no .json files in the mod's folder. Export saves them there; settings saved from Satellite in a browser open here once copied in.", note: list.folder }); return; }
     const items = list.files.map((f) => ({ label: f.name, sub: new Date(f.time).toLocaleString(), value: f }));
-    ask({ text: 'Open a file from your Downloads folder:', note: list.folder, items }, async (f) => {
+    ask({ text: "Open a file from the mod's folder:", note: list.folder, items }, async (f) => {
       if (!f) return;
       const got = await request('open-file', f.name);
       if (!got || typeof got.text !== 'string') { ask({ text: 'Could not open ' + f.name + ': ' + why(got) + '.' }); return; }

@@ -20,7 +20,7 @@ No second monitor. No in-raid GPS item to haul around. Just the map.
 * **Quick Zoom (`Numpad + / −`):** Zoom the minimap in or out on the fly; it automatically snaps back to your default zoom after 10 seconds.
 * **Stays Out of Your Way:** Automatically hides in your stash, hideout, menus, inventory, death screen, and whenever the big map is open. Out of raid, both overlays shut down completely.
 * **One Setup:** Any filters, markers, or language settings you tweak in the full map automatically carry over to the minimap.
-* **Presets & Settings Files:** Save your own presets right in the full map. **Export** saves Satellite's settings to your **Downloads** folder, and **Import** picks a file from there, including one saved from Satellite in your browser.
+* **Presets & Settings Files:** Save your own presets right in the full map. **Export** saves Satellite's settings into the mod's own folder (`BepInEx/plugins/ODT-SatelliteOverlay/`), and **Import** picks a file from there. Saved settings from Satellite in your browser? Copy the file into that folder and import it.
 
 ---
 
