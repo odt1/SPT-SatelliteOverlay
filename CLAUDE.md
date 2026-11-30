@@ -34,6 +34,7 @@ A BepInEx client plugin for SPT 4.1 (`com.odt.satelliteoverlay`, folder `BepInEx
 | `Client/Web/adapter-panel.js` | The flyout's adapter: the flyout key and Esc, the relayed keys and typing, focus reporting. |
 | `Client/Web/flyout.html` | The flyout HUD's own page: Satellite in an iframe sized to the box. |
 | `Directory.Build.props`, `Directory.Build.targets`, `build/` | The self-contained build: mod identity and version, SPT references, deploy, staging. |
+| `tests/web/` | The browser checks: `run.ps1`, `checks.js`, and the test host in `host/`. |
 | `tools/package.ps1` | Release build and ZIP into `dist/`. |
 | `tools/focus-probe/` | Desktop probe of WebOverlay's focus, click-through and cursor behaviour with the mod's `FocusShield.cs`. |
 | `tools/sample-usage.ps1` | Samples CPU and GPU use of the game, WebView2 and DWM into a CSV, to pair with the cost meter. |
@@ -114,28 +115,18 @@ You need the .NET 10 SDK and an SPT 4.1.x install with Satellite and WebOverlay 
 
 ## Testing
 
-### Out of the game (headless)
+### Out of the game: the browser checks
 
-Most page behaviour can be checked in headless Edge against the real proxy code, without the game:
+`pwsh tests/web/run.ps1` checks the pages in headless Edge against the real proxy code, without the game or an SPT server, in about a minute. It ends with `N of N checks passed` and exits 1 on any failure.
 
-1. **Backend:** copy Satellite's installed `web` folder (`<SPT>/SPT_Runtime/user/mods/Satellite/web`) to `<scratch>/static/satellite/` and serve it: `python -m http.server 6971 --bind 127.0.0.1 --directory <scratch>/static`. Its `api/*` calls then answer 404, which is expected; for live data the backend can be a running SPT server instead (GET only: Satellite's POST routes write).
-2. **Proxy host:** a `net10.0` console project with `<Compile Include="<repo>/Client/Proxy/SatelliteProxy.cs" />` and `<NoWarn>SYSLIB0014</NoWarn>`. It reads the adapters straight from `Client/Web`, so edits need no rebuild of the host:
-   ```csharp
-   // args: backend port listenHost webDir
-   var web = args[3];
-   var proxy = new SatelliteProxy(new Uri(args[0]), int.Parse(args[1]), args[2], "test",
-       name => { var f = Path.Combine(web, name); return File.Exists(f) ? File.ReadAllBytes(f) : null; },
-       mode => mode == "mini" ? "{\"mode\":\"mini\"}" : "{\"mode\":\"panel\",\"key\":{\"code\":\"KeyM\"}}",
-       m => Console.WriteLine("INFO " + m), m => Console.WriteLine("WARN " + m));
-   if (!proxy.Start()) return 1;
-   Console.WriteLine("ORIGIN " + proxy.Origin);
-   Thread.Sleep(Timeout.Infinite);
-   ```
-   For realistic page configs, copy the JSON `Minimap.ConfigJson()` / `Flyout.ConfigJson()` build.
-3. **Browser:** `puppeteer-core` (install with `PUPPETEER_SKIP_DOWNLOAD=1`) driving the installed Edge (`C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe`), viewport 2560×1440 at DPR 1. Stub `window.overlay` in the top document only, with `evaluateOnNewDocument` and `if (window.top !== window) return;` (the flyout's iframe must find the top one, as in the game): `send` records messages, `on`/`off` keep handlers, `onRequest` and `setShape` record calls, and a helper calls the handlers to play C#'s posts. Open `/satellite/?ov=mini` for the minimap and `/ov/flyout.html` for the flyout (its frame is the one whose URL contains `/satellite/`). `SatelliteOverlayKit.takeStats()` in a page gives the frames drawn.
-4. Stop the two servers afterwards.
-
-What this covers: the minimap's box, shape, border, spans, parking and reloads; the flyout's box, key relay, typing, Esc, the flyout key, parking; frame pacing; tile decoding; the proxy's refusals (with `curl`, adding `Sec-Fetch-Site`/`Origin` headers). What it doesn't: anything of WebOverlay's windows (composition, shapes, focus, click-through, the cursor), Mono's `HttpListener` (it differs from .NET's), following the player, and frame cost.
+- **How:** it builds `tests/web/host`, a stand-in SPT server that serves a Satellite `web` folder under `/satellite/` (its `api/*` answers 404, as with no game reporting) with the mod's `SatelliteProxy` in front, reading the adapters straight from `Client/Web` (edits there need no rebuild), plus a second proxy with no server behind it. `checks.js` then drives the installed Edge through `puppeteer-core` (installed into `tests/web/node_modules` on the first run), and the host is stopped by its own process handle.
+- **Satellite's page:** the installed one (`<SPT>/SPT_Runtime/user/mods/Satellite/web`, SPT as the build finds it), or `-SatelliteWeb <folder>`. It is read in place and never copied into the repository. After a Satellite update, run the checks against the new `web` folder: a `hello missing=` failure or a broken check shows what changed.
+- **Only some:** `pwsh tests/web/run.ps1 flyout` runs the checks whose names contain "flyout".
+- **The stand-in for WebOverlay:** `window.overlay` lives in the top document only, as in the game, so the flyout's iframe has to find the top one. `send` records messages, `on`/`off` keep handlers, `setShape` and `onRequest` record calls, and `__test.post(channel, payload)` plays a post from C#. `EventSource` is wrapped in every document to record the streams opened. Each check runs in a browser context of its own, so its `localStorage` starts empty.
+- **Page configs:** `host/Program.cs` holds the JSON `Minimap.ConfigJson()` and `Flyout.ConfigJson()` would build, with fixed values the checks expect; keep them in step with the C#.
+- **Covered:** the proxy's injection, refusals and "not reachable" page; the minimap's box, shape, border, parking, spans, read-only settings, reloads and frame cap; the flyout's box, key relay, typing (AltGr too), the order of Esc, the flyout key (also changed), clicks, the map picker, Satellite's fullscreen and Satellite reloading itself; redraws while hidden; tile decoding. A broken adapter was checked to fail them.
+- **Not covered:** anything of WebOverlay's windows (composition, shapes, focus, click-through, the cursor), Mono's `HttpListener` (it differs from .NET's), the C# defaults (the configs are the host's), following the player, and frame cost.
+- **A new check:** `check('area: what it shows', async ({ context }) => { ... expect(ok, 'what went wrong') })` with `openMini(context)` or `openFlyout(context)`. A fix to the pages gets a check where one can see it.
 
 ### The tools
 
@@ -188,7 +179,7 @@ Observed with WebOverlay 1.12.0, Satellite 1.1.0 beta 7, EFT 0.16.9 with SPT 4.1
 
 ## When Satellite or WebOverlay updates
 
-- **Satellite:** diff the new tag's `web/` (`index.html`, `livemap.js`, `livemap.css`) against the last checked one for everything under *What the adapters rely on*, plus new settings keys the live page saves (a setting not in `VOLATILE` reloads the minimap when changed in the flyout, which is what should happen). Then run the headless checks with the new `web` folder, and check in game for the two `page is up with the adapter` lines. Bump `Coexistence.WrittenFor` and the README's "tested with" only when the major.minor changes or the check is done.
+- **Satellite:** diff the new tag's `web/` (`index.html`, `livemap.js`, `livemap.css`) against the last checked one for everything under *What the adapters rely on*, plus new settings keys the live page saves (a setting not in `VOLATILE` reloads the minimap when changed in the flyout, which is what should happen). Then run `pwsh tests/web/run.ps1 -SatelliteWeb <the new web folder>`, and check in game for the two `page is up with the adapter` lines. Bump `Coexistence.WrittenFor` and the README's "tested with" only when the major.minor changes or the check is done.
 - **WebOverlay:** check the private fields and vtable slot `FocusShield` reads, the window class names and titles `ClickThrough` matches, `OverlayHost.GameWindow` (the probe), HUD sizing and shape semantics, and the page API (`send`, `on`, `off`, `onRequest`, `setShape`). The focus probe answers most of it out of the game. `[BepInDependency("com.anvil.weboverlay", "1.12.0")]` is the minimum version.
 
 ## Known limits

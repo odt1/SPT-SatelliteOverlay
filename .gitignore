@@ -7,3 +7,4 @@ dist/
 *.binlog
 **/Properties/launchSettings.json
 Spt.User.props
+node_modules/

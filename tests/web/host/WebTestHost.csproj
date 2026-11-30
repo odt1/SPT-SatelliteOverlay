@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The browser checks' test host (see run.ps1 next to this folder): a stand-in SPT server serving a Satellite web
+    folder, and the mod's own proxy in front of it. Compiles Client/Proxy/SatelliteProxy.cs as it is.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!-- HttpWebRequest is obsolete in .NET; the proxy uses it because Mono has it too. -->
+    <NoWarn>SYSLIB0014</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\..\Client\Proxy\SatelliteProxy.cs" Link="SatelliteProxy.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,8 @@
+{
+  "name": "satelliteoverlay-web-checks",
+  "private": true,
+  "description": "SatelliteOverlay's out-of-game browser checks; run them with run.ps1.",
+  "dependencies": {
+    "puppeteer-core": "24.43.1"
+  }
+}

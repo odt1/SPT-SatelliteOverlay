@@ -1,0 +1,438 @@
+// SatelliteOverlay's browser checks: Satellite's page with the mod's adapters, through the mod's own proxy, in headless
+// Edge, with window.overlay stubbed as WebOverlay has it (in the overlay's own document only, as in the game: the
+// flyout's Satellite page must find it in the top document). run.ps1 starts the test host and runs this.
+//
+//   node checks.js <proxy origin> <origin of the proxy with no server> <msedge.exe> [part of a check's name...]
+//
+// Each check runs in a browser context of its own (its own localStorage). The test host's page configs are in
+// host/Program.cs; the values below (box, spans, key) are those.
+'use strict';
+const http = require('http');
+const puppeteer = require('puppeteer-core');
+
+const [origin, deadOrigin, edge, ...filters] = process.argv.slice(2);
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const checks = [];
+const check = (name, fn) => checks.push({ name, fn });
+
+class Failed extends Error {}
+const expect = (ok, what) => { if (!ok) throw new Failed(what); };
+const json = (value) => JSON.stringify(value);
+
+// ---- the stand-in for WebOverlay's window.overlay ------------------------------------------------------------------
+
+function stub() {
+  // every document: the streams it opens (Satellite's api/stream, with ?session= for the game it follows)
+  window.__streams = [];
+  const Source = window.EventSource;
+  window.EventSource = function (url, options) { window.__streams.push(String(url)); return new Source(url, options); };
+  Object.assign(window.EventSource, { CONNECTING: 0, OPEN: 1, CLOSED: 2 });
+  window.EventSource.prototype = Source.prototype;
+  if (window.top !== window) return;
+  const handlers = {};
+  const test = { sent: [], shapes: [], handlers, requests: {} };
+  window.__test = test;
+  window.overlay = {
+    send(channel, payload) { test.sent.push(channel + ':' + payload); },
+    on(channel, fn) { (handlers[channel] = handlers[channel] || []).push(fn); },
+    off(channel, fn) { const list = handlers[channel] || []; const at = list.indexOf(fn); if (at >= 0) list.splice(at, 1); },
+    onRequest(channel, fn) { test.requests[channel] = fn; },
+    setShape(elements) { test.shapes.push(elements.map((el) => el.id || el.tagName)); },
+  };
+  // what C#'s IWebOverlay.Post does: the payload to every handler of the channel
+  test.post = (channel, payload) => (handlers[channel] || []).slice().forEach((fn) => fn(payload));
+  test.count = (channel) => (handlers[channel] || []).length;
+}
+
+async function newPage(context) {
+  const page = await context.newPage();
+  page.errors = [];
+  page.on('pageerror', (e) => page.errors.push(e.message));
+  await page.setViewport({ width: 2560, height: 1440, deviceScaleFactor: 1 });
+  await page.evaluateOnNewDocument(stub);
+  return page;
+}
+
+const sent = (page) => page.evaluate(() => window.__test.sent.slice());
+const clearSent = (page) => page.evaluate(() => { window.__test.sent.length = 0; });
+const post = (page, channel, payload) =>
+  page.evaluate((c, p) => window.__test.post(c, p), channel, typeof payload === 'string' ? payload : json(payload));
+const noPageErrors = (page) => expect(page.errors.length === 0, 'the page threw: ' + page.errors.join(' | '));
+
+async function openMini(context) {
+  const page = await newPage(context);
+  page.loads = 0;
+  page.on('load', () => page.loads++);
+  await page.goto(origin + '/satellite/?ov=mini', { waitUntil: 'load', timeout: 30000 });
+  await page.waitForFunction(() => window.__test.sent.some((m) => m.startsWith('minimap:hello')), { timeout: 15000 });
+  await wait(1000);
+  return page;
+}
+
+async function openFlyout(context) {
+  const page = await newPage(context);
+  await page.goto(origin + '/ov/flyout.html', { waitUntil: 'load', timeout: 30000 });
+  await page.waitForFunction(() => window.__test.sent.some((m) => m.startsWith('flyout:hello')), { timeout: 15000 });
+  await wait(1000);
+  page.sat = page.frames().find((f) => f.url().includes('/satellite/'));
+  expect(page.sat, "no frame with Satellite's page in flyout.html");
+  // as the mod has it on screen: the box (85 % of a 2560x1440 picture) and in use
+  await post(page, 'box', { x: 192, y: 108, w: 2176, h: 1224, opacity: 0.9 });
+  await post(page, 'state', 'live');
+  await wait(200);
+  return page;
+}
+
+// The flyout's 'keys' message, as Flyout.RelayKeys sends it once a frame.
+const keys = (page, k, t = '', mods = {}) => post(page, 'keys', Object.assign({ k, s: false, c: false, a: false, t }, mods));
+const search = (page) => page.sat.evaluate(() => {
+  const find = document.getElementById('find');
+  return { value: find.value, focused: document.activeElement === find };
+});
+const shut = (page) => page.sat.evaluate(() =>
+  ['panel', 'findClear', 'mapMenu'].filter((id) => { const el = document.getElementById(id); return el && !el.hidden; }));
+
+// frames drawn per second over a while
+async function rate(target, ms) {
+  await target.evaluate(() => window.SatelliteOverlayKit.takeStats());
+  await wait(ms);
+  const s = await target.evaluate(() => window.SatelliteOverlayKit.takeStats());
+  return (s.frames + s.parkedFrames) / (ms / 1000);
+}
+
+function request(base, path, { method = 'GET', headers = {} } = {}) {
+  const url = new URL(path, base);
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: url.hostname, port: url.port, path: url.pathname + url.search, method, headers }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (d) => { body += d; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+// ---- the proxy -----------------------------------------------------------------------------------------------------
+
+check('proxy: puts the adapters in the page', async () => {
+  const mini = await request(origin, '/satellite/?ov=mini');
+  expect(mini.status === 200, 'the minimap page answered ' + mini.status);
+  const at = (s) => mini.body.indexOf(s);
+  expect(at('<script>window.SatelliteOverlay={') >= 0, 'no page config in the minimap page');
+  expect(at('window.SatelliteOverlay=') < at('adapter-common.js?v=test'), 'the config comes after the adapters');
+  expect(at('adapter-common.js?v=test') < at('adapter-mini.js?v=test'), 'adapter-common.js missing or after adapter-mini.js');
+  expect(at('adapter-mini.js?v=test') < at('</head>'), 'the adapters are not in the head');
+  expect(/no-store/.test(mini.headers['cache-control'] || ''), 'the page with the adapters may be cached: ' + mini.headers['cache-control']);
+  const panel = await request(origin, '/satellite/?ov=panel');
+  expect(panel.body.includes('adapter-panel.js?v=test') && !panel.body.includes('adapter-mini.js'), "the flyout's page has the wrong adapter");
+  const plain = await request(origin, '/satellite/');
+  expect(plain.status === 200 && !plain.body.includes('window.SatelliteOverlay'), 'the page without ?ov= got the adapters');
+  const asset = await request(origin, '/ov/adapter-common.js');
+  expect(asset.status === 200 && /javascript/.test(asset.headers['content-type'] || ''), 'adapter-common.js: ' + asset.status + ' ' + asset.headers['content-type']);
+  expect((await request(origin, '/ov/nothing.js')).status === 404, 'a file the mod lacks is not 404');
+});
+
+check('proxy: refuses other sites, hosts, paths and methods', async () => {
+  const status = async (path, options) => (await request(origin, path, options)).status;
+  expect(await status('/satellite/', { headers: { 'Sec-Fetch-Site': 'same-origin', Origin: origin } }) === 200, 'its own page was refused');
+  expect(await status('/satellite/', { headers: { 'Sec-Fetch-Site': 'cross-site' } }) === 403, 'a request from another site was let through');
+  expect(await status('/satellite/', { headers: { 'Sec-Fetch-Site': 'same-site' } }) === 403, 'a request from a sibling site was let through');
+  expect(await status('/satellite/', { headers: { Origin: 'http://example.com' } }) === 403, 'a foreign Origin was let through');
+  const port = new URL(origin).port;
+  // (.NET's listener answers a Host it doesn't serve with 400 itself; the game's Mono one reaches the proxy's 403)
+  const rebound = await status('/satellite/', { headers: { Host: 'example.com:' + port } });
+  expect(rebound === 403 || rebound === 400, 'a foreign Host was answered ' + rebound);
+  expect(await status('/elsewhere') === 403, 'a path outside /satellite/ and /ov/ was not refused');
+  expect(await status('/satellite/', { method: 'DELETE' }) === 405, 'DELETE was not refused');
+});
+
+check('proxy: a page when the server is down', async () => {
+  const down = await request(deadOrigin, '/satellite/?ov=mini');
+  expect(down.status === 503, 'answered ' + down.status);
+  expect(down.body.includes('Satellite is not reachable'), 'not the "not reachable" page');
+  expect(down.body.includes('location.reload()'), 'the page does not reload itself');
+});
+
+// ---- the minimap ---------------------------------------------------------------------------------------------------
+
+const box = (page) => page.evaluate(() => {
+  const stage = document.getElementById('stage'), r = stage.getBoundingClientRect(), cs = getComputedStyle(stage);
+  const others = [...document.body.children].filter((el) => el !== stage && getComputedStyle(el).display !== 'none');
+  return {
+    rect: [r.left, r.top, r.width, r.height].map(Math.round), visibility: cs.visibility, radius: cs.borderTopLeftRadius,
+    border: cs.borderTopWidth, colour: cs.borderTopColor, others: others.map((el) => el.id || el.tagName),
+    shape: window.__test.shapes[window.__test.shapes.length - 1],
+  };
+});
+
+check('minimap: the adapter is up and only the box shows', async ({ context }) => {
+  const page = await openMini(context);
+  const hello = (await sent(page)).filter((m) => m.startsWith('minimap:hello'));
+  expect(json(hello) === json(['minimap:hello']), "the adapter says Satellite's page lacks something: " + json(hello));
+  let b = await box(page);
+  expect(b.visibility === 'hidden', 'shown before the mod says live: ' + b.visibility);
+  await post(page, 'state', 'live');
+  await wait(200);
+  b = await box(page);
+  expect(b.visibility === 'visible', 'not shown when live');
+  expect(json(b.rect) === json([2560 - 10 - 275, 10, 275, 275]), 'the box is at ' + json(b.rect));
+  expect(b.others.length === 0, 'more than the map shows: ' + json(b.others));
+  expect(json(b.shape) === json(['stage']), 'the window is not cut to the box: ' + json(b.shape));
+  expect(b.border === '4px' && b.colour.startsWith('rgba(255, 0, 0, 0.5'), 'border ' + b.border + ' ' + b.colour);
+  const html = await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  expect(html === 'rgba(0, 0, 0, 0)', 'the page behind the box is not transparent: ' + html);
+  await post(page, 'box', { circle: true, corner: 'BottomLeft', size: 400, x: 30, y: 60, border: 2, borderColor: '#7B9CFF8C' });
+  await wait(200);
+  b = await box(page);
+  expect(json(b.rect) === json([30, 1440 - 60 - 400, 400, 400]), 'the moved box is at ' + json(b.rect));
+  expect(b.radius === '50%', 'not a circle: ' + b.radius);
+  expect(b.border === '2px' && b.colour.startsWith('rgba(123, 156, 255, 0.5'), 'border ' + b.border + ' ' + b.colour);
+  await post(page, 'state', 'parked');
+  await wait(100);
+  expect((await box(page)).visibility === 'hidden', 'still shown when parked');
+  noPageErrors(page);
+});
+
+check("minimap: zoom at the mod's spans", async ({ context }) => {
+  const page = await openMini(context);
+  const sliders = () => page.evaluate(() => [document.getElementById('optSpanIn').value, document.getElementById('optSpanOut').value]);
+  expect(json(await sliders()) === json(['-80', '-250']), 'the spans at load are ' + json(await sliders()));
+  await post(page, 'spans', { in: 50, out: 300 });
+  await wait(100);
+  expect(json(await sliders()) === json(['-50', '-300']), 'the spans after a zoom key are ' + json(await sliders()));
+  noPageErrors(page);
+});
+
+check("minimap: the flyout's settings, read only, reloaded on a real change", async ({ context }) => {
+  // the flyout's saved settings, as Satellite in the flyout would have left them
+  const flyout = await context.newPage();
+  await flyout.goto(origin + '/ov/adapter-common.js');
+  const seeded = json({ textScale: 1.3, zoom: 0.9, keepZoom: true, autoZoom: false, spanIn: 30, spanOut: 600, panel: true, lang: 'en' });
+  await flyout.evaluate((s) => localStorage.setItem('livemap', s), seeded);
+  const page = await openMini(context);
+  await post(page, 'state', 'live');
+  await wait(1500);
+  const seen = await page.evaluate(() => JSON.parse(localStorage.getItem('livemap')));
+  expect(seen.textScale === 1.3, "the flyout's own setting is not seen: textScale " + seen.textScale);
+  expect(seen.autoZoom === true && seen.keepZoom === false && seen.panel === false && seen.follow === true, "the minimap's own settings are not on top: " + json(seen));
+  expect(seen.spanIn === 80 && seen.spanOut === 250, 'the spans are not the mod\'s: ' + seen.spanIn + '/' + seen.spanOut);
+  expect(await flyout.evaluate(() => localStorage.getItem('livemap')) === seeded, 'the minimap wrote to the saved settings');
+  expect(await flyout.evaluate(() => Object.keys(localStorage).join()) === 'livemap', 'the minimap saved something else');
+  // a zoom in the flyout is no reason to reload; a real setting is
+  const before = page.loads;
+  await flyout.evaluate(() => { const p = JSON.parse(localStorage.getItem('livemap')); p.zoom = 0.2; localStorage.setItem('livemap', JSON.stringify(p)); });
+  await wait(1800);
+  expect(page.loads === before, 'a zoom in the flyout reloaded the minimap');
+  await flyout.evaluate(() => { const p = JSON.parse(localStorage.getItem('livemap')); p.textScale = 1.1; localStorage.setItem('livemap', JSON.stringify(p)); });
+  for (let i = 0; i < 40 && page.loads === before; i++) await wait(250);
+  expect(page.loads === before + 1, 'a changed setting in the flyout did not reload the minimap');
+});
+
+check('minimap: frame rate cap and redraws while hidden', async ({ context }) => {
+  const page = await openMini(context);
+  const parked = await rate(page, 3000);
+  expect(parked >= 2 && parked <= 5.5, 'parked at the default 4/s it drew ' + parked.toFixed(1) + '/s');
+  await post(page, 'state', 'live');
+  const live = await rate(page, 2000);
+  expect(live >= 15 && live <= 32, 'live with a cap of 30 it drew ' + live.toFixed(1) + '/s');
+  noPageErrors(page);
+});
+
+// ---- the flyout ----------------------------------------------------------------------------------------------------
+
+check('flyout: the adapter is up, in the box', async ({ context }) => {
+  const page = await openFlyout(context);
+  const hello = (await sent(page)).filter((m) => m.startsWith('flyout:hello'));
+  expect(json(hello) === json(['flyout:hello']), "the adapter says Satellite's page lacks something: " + json(hello));
+  const frame = await page.evaluate(() => {
+    const el = document.getElementById('satellite'), r = el.getBoundingClientRect();
+    return { rect: [r.left, r.top, r.width, r.height].map(Math.round), opacity: el.style.opacity };
+  });
+  expect(json(frame.rect) === json([192, 108, 2176, 1224]), 'the iframe is at ' + json(frame.rect));
+  expect(frame.opacity === '0.9', 'opacity ' + frame.opacity);
+  noPageErrors(page);
+});
+
+check('flyout: keys, typing and closing', async ({ context }) => {
+  const page = await openFlyout(context);
+  await clearSent(page);
+  await keys(page, [['d', 'Slash'], ['u', 'Slash']], '/');
+  await wait(100);
+  let s = await search(page);
+  expect(s.focused && s.value === '', "'/' did not open the search, or was typed: " + json(s));
+  expect((await sent(page)).includes('flyout:typing'), 'the mod was not told a text field has the focus');
+  await keys(page, [['d', 'KeyL']], 'l');
+  await keys(page, [['u', 'KeyL'], ['d', 'KeyA']], 'a');
+  await keys(page, [['d', 'KeyB']], 'b');
+  await keys(page, [['d', 'Backspace']], '\b');
+  await keys(page, [], '\b'); // Windows repeating the held key: text only
+  await keys(page, [['d', 'KeyM']], 'm');
+  await keys(page, [['d', 'Home']]);
+  await keys(page, [], 'x');
+  await keys(page, [['d', 'End']]);
+  await keys(page, [], 'Я');
+  await wait(100);
+  s = await search(page);
+  expect(s.value === 'xlmЯ', 'typed "' + s.value + '", wanted "xlmЯ"');
+  expect(!(await sent(page)).includes('flyout:close'), 'the flyout key closed the flyout while typing');
+  // Esc is Satellite's while it has something open (the search, the menu); then it closes the flyout
+  let closedAfter = 0;
+  for (let i = 1; i <= 6 && !closedAfter; i++) {
+    await keys(page, [['d', 'Escape']]);
+    await wait(150);
+    if ((await sent(page)).includes('flyout:close')) {
+      closedAfter = i;
+      const open = await shut(page);
+      expect(open.length === 0, 'Esc closed the flyout over ' + json(open));
+    }
+  }
+  expect(closedAfter > 1, closedAfter ? 'the first Esc closed the flyout out of the search box' : 'Esc never closed the flyout');
+  await clearSent(page);
+  await keys(page, [['d', 'KeyM']], 'm');
+  await wait(100);
+  expect((await sent(page)).includes('flyout:close'), 'the flyout key did not close the flyout');
+  // put away while typing: the next use starts with the flyout key closing again
+  await keys(page, [['d', 'Slash']], '/');
+  await keys(page, [], 'q');
+  await post(page, 'state', 'parked');
+  await wait(100);
+  expect(!(await search(page)).focused, 'the search box kept the focus when parked');
+  noPageErrors(page);
+});
+
+check('flyout: AltGr types, Ctrl or Alt alone does not', async ({ context }) => {
+  const page = await openFlyout(context);
+  await keys(page, [['d', 'Slash']], '/');
+  await keys(page, [['d', 'KeyA']], 'a');
+  await keys(page, [['d', 'KeyL']], 'ł', { c: true, a: true }); // AltGr+L, Polish
+  await keys(page, [['d', 'KeyQ']], '@', { c: true, a: true }); // AltGr+Q, German
+  await keys(page, [['d', 'KeyV']], '', { c: true });
+  await keys(page, [['d', 'KeyX']], 'x', { a: true });
+  await wait(100);
+  const s = await search(page);
+  expect(s.value === 'ał@', 'typed "' + s.value + '", wanted "ał@"');
+  noPageErrors(page);
+});
+
+check('flyout: clicks, a checkbox, the map picker and a changed key', async ({ context }) => {
+  const page = await openFlyout(context);
+  if ((await shut(page)).indexOf('panel') < 0) await page.sat.click('#options');
+  await wait(200);
+  const handle = await page.sat.evaluateHandle(() => [...document.querySelectorAll('#panel input[type=checkbox]')]
+    .find((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) || null);
+  const checkbox = handle.asElement();
+  expect(checkbox, "no checkbox shows in Satellite's menu");
+  await clearSent(page);
+  await checkbox.click();
+  await wait(150);
+  expect((await sent(page)).includes('flyout:press'), 'a click was not reported');
+  await keys(page, [['d', 'KeyM']], 'm');
+  await wait(100);
+  expect((await sent(page)).includes('flyout:close'), 'after a click on a checkbox the flyout key did not close the flyout');
+  await clearSent(page);
+  await page.sat.evaluate(() => document.getElementById('mapBtn').click());
+  await wait(200);
+  expect((await shut(page)).includes('mapMenu'), 'the map picker did not open');
+  await keys(page, [['d', 'Escape']]);
+  await wait(150);
+  expect(!(await shut(page)).includes('mapMenu'), 'Esc did not close the map picker');
+  expect(!(await sent(page)).includes('flyout:close'), 'Esc closed the flyout over the map picker');
+  // the flyout key set to N in F12: M is Satellite's again, N closes
+  await post(page, 'config', { mode: 'panel', key: { code: 'KeyN', ctrl: false, shift: false, alt: false } });
+  await page.sat.evaluate(() => document.activeElement && document.activeElement.blur());
+  await clearSent(page);
+  await keys(page, [['d', 'KeyN']], 'n');
+  await wait(100);
+  expect((await sent(page)).includes('flyout:close'), 'the changed flyout key did not close the flyout');
+  noPageErrors(page);
+});
+
+check("flyout: Satellite's fullscreen stays", async ({ context }) => {
+  const page = await openFlyout(context);
+  await clearSent(page);
+  const button = await page.sat.evaluate(() => {
+    const full = document.getElementById('full');
+    return full ? (full.hidden ? 'hidden' : 'shown') : 'missing';
+  });
+  expect(button === 'shown', 'the fullscreen button is ' + button);
+  await keys(page, [['d', 'KeyF'], ['u', 'KeyF']], 'f');
+  await wait(200);
+  expect(!(await sent(page)).includes('flyout:close'), 'F closed the flyout');
+  noPageErrors(page);
+});
+
+check('flyout: Satellite reloading itself', async ({ context }) => {
+  const page = await openFlyout(context);
+  await clearSent(page);
+  await page.sat.evaluate(() => location.reload());
+  await page.waitForFunction(() => window.__test.sent.some((m) => m.startsWith('flyout:hello')), { timeout: 15000 });
+  await wait(500);
+  const counts = await page.evaluate(() => ['keys', 'state', 'config', 'drawing'].map((c) => window.__test.count(c)));
+  expect(json(counts) === json([1, 1, 1, 1]), "the old page's handlers live on (keys, state, config, drawing): " + json(counts));
+  noPageErrors(page);
+});
+
+check('drawing: redraws while hidden', async ({ context }) => {
+  const page = await openFlyout(context);
+  await post(page, 'state', 'parked');
+  const parked = await rate(page.sat, 3000);
+  expect(parked >= 2 && parked <= 5.5, 'parked at the default 4/s it drew ' + parked.toFixed(1) + '/s');
+  await post(page, 'drawing', { hiddenFps: 0 });
+  const off = await rate(page.sat, 2000);
+  expect(off === 0, 'parked with redraws off it drew ' + off.toFixed(1) + '/s');
+  await post(page, 'state', 'live');
+  const live = await rate(page.sat, 2000);
+  expect(live >= 20, 'live (no cap) it drew only ' + live.toFixed(1) + '/s');
+  await post(page, 'state', 'parked');
+  const again = await rate(page.sat, 2000);
+  expect(again === 0, 'parked again with redraws off it drew ' + again.toFixed(1) + '/s');
+  await post(page, 'drawing', { hiddenFps: 10 });
+  const ten = await rate(page.sat, 2000);
+  expect(ten >= 6 && ten <= 11, 'parked at 10/s it drew ' + ten.toFixed(1) + '/s');
+  noPageErrors(page);
+});
+
+check('drawing: map tiles once decoded', async ({ context }) => {
+  const page = await openFlyout(context);
+  // Satellite marks its tiles decoding = 'async'
+  const tile = () => page.sat.evaluate(() => {
+    let img = document.getElementById('__tile');
+    if (!img) { img = new Image(); img.id = '__tile'; img.decoding = 'async'; document.body.appendChild(img); }
+    const other = new Image();
+    other.decoding = 'auto';
+    return [img.decoding, other.decoding];
+  });
+  expect(json(await tile()) === json(['async', 'auto']), 'by default (off) tiles decode ' + json(await tile()));
+  await post(page, 'drawing', { syncTiles: true });
+  expect(json(await tile()) === json(['sync', 'auto']), 'switched on, tiles decode ' + json(await tile()));
+  await post(page, 'drawing', { syncTiles: false });
+  expect(json(await tile()) === json(['async', 'auto']), 'switched off again, tiles decode ' + json(await tile()));
+  noPageErrors(page);
+});
+
+// ---- running them --------------------------------------------------------------------------------------------------
+
+(async () => {
+  const chosen = checks.filter((c) => !filters.length || filters.some((f) => c.name.includes(f)));
+  if (!chosen.length) { console.error('no check matches ' + json(filters)); process.exit(2); }
+  const browser = await puppeteer.launch({ executablePath: edge, headless: true, args: ['--no-first-run'] });
+  let failed = 0;
+  for (const c of chosen) {
+    const context = await browser.createBrowserContext();
+    const started = Date.now();
+    try {
+      await Promise.race([c.fn({ context }), wait(90000).then(() => { throw new Failed('took over 90 s'); })]);
+      console.log(`PASS  ${c.name} (${((Date.now() - started) / 1000).toFixed(1)} s)`);
+    } catch (e) {
+      failed++;
+      console.log(`FAIL  ${c.name}: ${e instanceof Failed ? e.message : e.stack}`);
+    } finally {
+      await context.close().catch(() => {});
+    }
+  }
+  await browser.close();
+  console.log(`\n${chosen.length - failed} of ${chosen.length} checks passed`);
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(2); });
