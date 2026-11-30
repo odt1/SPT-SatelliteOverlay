@@ -36,6 +36,7 @@ A BepInEx client plugin for SPT 4.1 (`com.odt.satelliteoverlay`, folder `BepInEx
 | `Directory.Build.props`, `Directory.Build.targets`, `build/` | The self-contained build: mod identity and version, SPT references, deploy, staging. |
 | `tests/web/` | The browser checks: `run.ps1`, `checks.js`, and the test host in `host/`. |
 | `tools/package.ps1` | Release build and ZIP into `dist/`. |
+| `tools/check-log.ps1` | Reads the game's `LogOutput.log` after a session: the lines every start and raid must have, each use of the flyout, every warning. |
 | `tools/focus-probe/` | Desktop probe of WebOverlay's focus, click-through and cursor behaviour with the mod's `FocusShield.cs`. |
 | `tools/sample-usage.ps1` | Samples CPU and GPU use of the game, WebView2 and DWM into a CSV, to pair with the cost meter. |
 | `docs/` | The maintainer's local work log (`docs/PLAN.md`), excluded through `.git/info/exclude`. Never commit it. |
@@ -136,7 +137,7 @@ You need the .NET 10 SDK and an SPT 4.1.x install with Satellite and WebOverlay 
 
 ### In the game
 
-The maintainer launches the game; tests use a throwaway test profile, never a real playthrough. Read `BepInEx/LogOutput.log` afterwards:
+The maintainer launches the game; tests use a throwaway test profile, never a real playthrough. Afterwards, `pwsh tools/check-log.ps1` reads `BepInEx/LogOutput.log` (of the SPT the build finds, or `-Log <file>`; also while the game still runs) and checks the lines below: it lists the start lines, each raid with its peeks and uses and what the focus guard did in each, the cost meter's summary, and every warning, and ends with the problems it found (exit code 1) or "Nothing wrong." What it looks for:
 
 - At start: `SatelliteOverlay <version> loaded`, `proxy: serving Satellite from ... at http://127.0.0.1:46969/satellite/`, `game input blocker on InputManager.DispatchInput`.
 - At the first page load: `flyout: Satellite's page is up with the adapter` and the same for the minimap. `lacks elements the adapter uses (<ids>)` means a Satellite update changed its page.
