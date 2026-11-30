@@ -14,7 +14,8 @@
   // ---- settings: the flyout's, read only, with the minimap's own on top -------------------------------------------
   // Both overlays load Satellite from the same address, so they share its saved settings ("livemap"). The minimap
   // shows what the flyout is set to show (markers, names, loot filters...), but follows the player with auto zoom at
-  // its own spans and never opens a menu; and it never writes anything back.
+  // its own spans and never opens a menu; and it never writes anything back. The mod's prefs also pick whose game it
+  // shows ("player"): this game's own, so in a Fika raid it never follows a friend.
   const KEY = 'livemap';
   const store = window.localStorage;
   const proto = Storage.prototype;

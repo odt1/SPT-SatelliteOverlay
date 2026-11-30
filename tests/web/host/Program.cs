@@ -15,11 +15,15 @@ using SatelliteOverlay.Client.Proxy;
 
 internal static class Program
 {
+    // The SPT session of the game under test (RequestHandler.SessionId in the game); checks.js knows it too.
+    internal const string OwnSession = "0123456789abcdef01234567";
+
     // As Minimap.ConfigJson and Flyout.ConfigJson build them in the game, with fixed values the checks know.
     internal const string MiniConfig =
         "{\"mode\":\"mini\",\"state\":\"parked\",\"fps\":30,"
         + "\"box\":{\"corner\":\"TopRight\",\"size\":275,\"x\":10,\"y\":10,\"circle\":false,\"border\":4,\"borderColor\":\"#FF000080\",\"opacity\":1},"
-        + "\"prefs\":{\"follow\":true,\"autoZoom\":true,\"keepZoom\":false,\"panel\":false,\"side\":false,\"spanIn\":80,\"spanOut\":250},"
+        + "\"prefs\":{\"follow\":true,\"autoZoom\":true,\"keepZoom\":false,\"panel\":false,\"side\":false,\"spanIn\":80,\"spanOut\":250,"
+        + "\"player\":{\"sid\":\"" + OwnSession + "\",\"name\":\"\"}},"
         + "\"hiddenFps\":4,\"syncTiles\":false}";
 
     internal const string PanelConfig =

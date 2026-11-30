@@ -11,6 +11,8 @@ const http = require('http');
 const puppeteer = require('puppeteer-core');
 
 const [origin, deadOrigin, edge, ...filters] = process.argv.slice(2);
+// the game's own SPT session, as host/Program.cs puts it in the minimap's config
+const OWN_SESSION = '0123456789abcdef01234567';
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const checks = [];
 const check = (name, fn) => checks.push({ name, fn });
@@ -228,6 +230,19 @@ check("minimap: the flyout's settings, read only, reloaded on a real change", as
   await flyout.evaluate(() => { const p = JSON.parse(localStorage.getItem('livemap')); p.textScale = 1.1; localStorage.setItem('livemap', JSON.stringify(p)); });
   for (let i = 0; i < 40 && page.loads === before; i++) await wait(250);
   expect(page.loads === before + 1, 'a changed setting in the flyout did not reload the minimap');
+});
+
+check('minimap: follows its own game, not the one picked in the flyout', async ({ context }) => {
+  // the flyout set to show a friend's game (Satellite's player list): the minimap still follows this game's own
+  const flyout = await context.newPage();
+  await flyout.goto(origin + '/ov/adapter-common.js');
+  await flyout.evaluate(() => localStorage.setItem('livemap', JSON.stringify({ player: { sid: 'aaaaaaaaaaaaaaaaaaaaaaaa', name: 'Friend' } })));
+  const page = await openMini(context);
+  const streams = await page.evaluate(() => window.__streams.slice());
+  expect(streams.length > 0, 'the minimap opened no stream');
+  const strays = streams.filter((url) => !url.includes('session=' + OWN_SESSION));
+  expect(strays.length === 0, 'the minimap streamed another game: ' + json(strays));
+  noPageErrors(page);
 });
 
 check('minimap: frame rate cap and redraws while hidden', async ({ context }) => {

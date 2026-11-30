@@ -5,7 +5,7 @@
 
 No second monitor. No in-raid GPS item to haul around. Just the map.
 
-> **Version 0.4.6** · Built for **SPT 4.1.6** · Client Mod
+> **Version 0.4.7** · Built for **SPT 4.1.6** · Client Mod
 
 ---
 
@@ -64,6 +64,10 @@ Everything is customizable live in-raid via the BepInEx Config Manager (**F12**)
 * **Frame Generation Note:** Driver-level frame gen (AFMF, Lossless Scaling, NVIDIA Smooth Motion) can stutter whenever a Windows overlay is active. If you use these, toggle the minimap off with **End** and just **hold M** to peek.
 * **Mod Compatibility:**
   * **DynamicMaps:** Same job. Shares the same default keys (`M` and `End`). Disable its minimap/rebind its keys, or remove it (check the log for exact conflicts).
+  * **Fika:**
+    * The minimap always follows you, never a friend in the same raid. If the full map shows a friend, pick your name once in the player list at its top.
+    * **Headless:** Install SatelliteOverlay on the players' PCs only, never on the headless. Nobody looks at the headless's screen, so the mod would only run its hidden browsers there for nothing. Satellite itself does belong on the headless (see its own install notes).
+    * **Host:** While anyone in the raid has Satellite's map open, Satellite has the game hosting the raid (a friend's PC, or the headless) send the whole map 10 times a second, and this mod keeps the map open all raid. A friend who hosts pays for that in frame rate; if it hurts, they can lower **Updates per second** in Satellite's F12 settings.
 
 ---
 

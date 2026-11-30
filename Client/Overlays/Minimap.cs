@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Linq;
 using BepInEx.Configuration;
 using SatelliteOverlay.Client.Controls;
 using SatelliteOverlay.Client.Game;
 using SatelliteOverlay.Client.Proxy;
+using SPT.Common.Http;
 using UnityEngine;
 using WebOverlay;
 
@@ -140,8 +142,23 @@ internal sealed class Minimap : IDisposable
         + Span(settings.SpanIndoors, zoomSteps)
         + ",\"spanOut\":"
         + Span(settings.SpanOutdoors, zoomSteps)
+        + OwnGameJson()
         + "},"
         + settings.DrawingJson().Substring(1);
+
+    /// <summary>
+    /// Satellite's "whose game to show", set to this game's own player. Unless a player is picked, Satellite's page shows
+    /// the first game it hears from, and in a Fika raid every player is a game on the same server: the minimap would
+    /// follow a friend. Satellite's client mod reports under the SPT session (its PHPSESSID), the id the page picks a
+    /// game by. The flyout keeps Satellite's own choice, which its player list sets.
+    /// </summary>
+    private static string OwnGameJson()
+    {
+        string id = RequestHandler.SessionId;
+        return !string.IsNullOrEmpty(id) && id.All(char.IsLetterOrDigit)
+            ? ",\"player\":{\"sid\":\"" + id + "\",\"name\":\"\"}"
+            : "";
+    }
 
     private string BoxJson() =>
         "{\"corner\":\""
