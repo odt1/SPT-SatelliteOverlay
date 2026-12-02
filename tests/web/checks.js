@@ -729,6 +729,7 @@ check('files: only .json files, by name, in the folder', async () => {
   expect((await ask('list-files', '')).files.length === 0, 'a folder not made yet does not list empty');
   expect((await ask('save-file', 'run.exe\nx')).error, 'an .exe was saved');
   expect((await ask('save-file', 'CON.json\nx')).error, 'a device name was saved');
+  expect((await ask('save-file', 'CON.backup.json\nx')).error, 'a dotted device name was saved');
   expect((await ask('save-file', 'no newline')).error, 'a save with no name was taken');
   const up = await ask('save-file', '..\\..\\up.json\n{"a":"ü"}');
   expect(up.path === path.join(modFolder, 'up.json'), 'a name with folders in it went elsewhere: ' + json(up));

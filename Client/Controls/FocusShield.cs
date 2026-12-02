@@ -161,6 +161,11 @@ internal static class FocusShield
         IntPtr previous = GetWindowLongPtrW(window, GWLP_WNDPROC);
         if (previous == IntPtr.Zero)
             return;
+        if (previous == SubclassPointer)
+        {
+            subclassed = window;
+            return;
+        }
         Interlocked.Exchange(ref previousProc, previous);
         IntPtr replaced = SetWindowLongPtrW(window, GWLP_WNDPROC, SubclassPointer);
         if (replaced == IntPtr.Zero)

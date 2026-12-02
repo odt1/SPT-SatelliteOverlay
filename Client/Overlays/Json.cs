@@ -9,6 +9,7 @@ internal static class Json
     /// <summary>The text as a JSON string, quotes included.</summary>
     internal static string String(string text)
     {
+        text ??= "";
         var json = new StringBuilder(text.Length + 2).Append('"');
         foreach (char c in text)
         {

@@ -57,6 +57,8 @@ internal static class Coexistence
         var ours = new (string Name, KeyboardShortcut Key)[]
         {
             ("flyout key", settings.FlyoutKey.Value),
+            ("floor up key", settings.FloorUpKey.Value),
+            ("floor down key", settings.FloorDownKey.Value),
             ("minimap show or hide key", settings.ToggleKey.Value),
             ("minimap zoom in key", settings.ZoomInKey.Value),
             ("minimap zoom out key", settings.ZoomOutKey.Value),

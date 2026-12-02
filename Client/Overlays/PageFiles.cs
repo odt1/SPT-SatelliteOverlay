@@ -168,7 +168,10 @@ internal sealed class PageFiles
         if (!name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
             return null;
         string stem = name.Substring(0, name.Length - ".json".Length).TrimEnd(' ', '.');
-        if (stem.Length == 0 || Devices.Contains(stem.ToUpperInvariant()))
+        // Windows treats any reserved device name before the first dot (CON.backup.json, NUL.1.json) as a device.
+        int dot = stem.IndexOf('.');
+        string root = (dot >= 0 ? stem.Substring(0, dot) : stem).TrimEnd(' ');
+        if (stem.Length == 0 || Devices.Contains(root.ToUpperInvariant()))
             return null;
         return name;
     }
