@@ -410,6 +410,32 @@ check('flyout: clicks, a checkbox, the map picker and a changed key', async ({ c
   noPageErrors(page);
 });
 
+check('flyout: Esc closes a loot or container card before the flyout', async ({ context }) => {
+  const page = await openFlyout(context);
+  await clearSent(page);
+  // As Satellite 1.1.0's openSpawnCard puts a loot spawn's or container's card on the page, and its keydown closes it.
+  await page.sat.evaluate(() => {
+    const card = document.createElement('div');
+    card.className = 'spawnCard';
+    document.body.appendChild(card);
+    const close = (e) => {
+      if (e.key !== 'Escape') return;
+      card.remove();
+      e.preventDefault();
+      window.removeEventListener('keydown', close);
+    };
+    window.addEventListener('keydown', close);
+  });
+  await keys(page, [['d', 'Escape']]);
+  await wait(150);
+  expect(!(await page.sat.evaluate(() => !!document.querySelector('.spawnCard'))), 'Esc did not reach Satellite to close the loot card');
+  expect(!(await sent(page)).includes('flyout:close'), 'Esc closed the flyout over the loot card');
+  await keys(page, [['d', 'Escape']]);
+  await wait(150);
+  expect((await sent(page)).includes('flyout:close'), 'Esc did not close the flyout once the loot card was gone');
+  noPageErrors(page);
+});
+
 check("flyout: Satellite's fullscreen stays", async ({ context }) => {
   const page = await openFlyout(context);
   await clearSent(page);

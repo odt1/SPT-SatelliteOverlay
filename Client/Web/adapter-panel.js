@@ -325,9 +325,11 @@
       send('close');
       return;
     }
-    // Esc is Satellite's while it has something to close (its menu, a search, the map picker); after that it closes
-    // the flyout. A building pressed open is kept in Satellite's script, out of sight, so Esc closes the flyout over one.
-    if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey && hidden('panel') && hidden('findClear') && hidden('mapMenu')) {
+    // Esc is Satellite's while it has something to close (a loot or container card, its menu, a search, the map
+    // picker); after that it closes the flyout. A building pressed open is kept in Satellite's script, out of sight,
+    // so Esc closes the flyout over one.
+    if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey
+      && hidden('panel') && hidden('findClear') && hidden('mapMenu') && !document.querySelector('.spawnCard')) {
       e.preventDefault();
       e.stopImmediatePropagation();
       send('close');
