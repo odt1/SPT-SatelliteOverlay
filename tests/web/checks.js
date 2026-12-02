@@ -513,13 +513,17 @@ check('flyout: floor down from the lowest floor is the map from above, and up go
   const pressed = () => page.sat.evaluate(() => window.__floor.splice(0));
   const marked = () => page.evaluate(() => localStorage.getItem('satelliteOverlay.floorAbove'));
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('livemap') || '{}').floor);
+  const pressOpenSaved = () => page.evaluate(() => JSON.parse(localStorage.getItem('livemap') || '{}').pressOpen);
   // Satellite's Floor setting as a map with floors lists it, on Auto; the player's own floor shown, the lowest
   await page.sat.evaluate(() => {
     window.__floor = [];
+    window.__pressOpen = [];
     const pick = document.getElementById('optFloor');
     for (const v of ['auto', '0', '2', '1']) { const o = document.createElement('option'); o.value = v; pick.appendChild(o); }
     pick.value = 'auto';
     pick.addEventListener('change', () => window.__floor.push('optFloor ' + pick.value));
+    const po = document.getElementById('optPressOpen');
+    po.addEventListener('change', () => window.__pressOpen.push(po.checked));
     document.getElementById('floorBadge').hidden = false;
     document.getElementById('floorDown').disabled = true;
     for (const id of ['floorUp', 'floorDown', 'floorText']) document.getElementById(id).addEventListener('click', () => window.__floor.push(id));
@@ -528,6 +532,10 @@ check('flyout: floor down from the lowest floor is the map from above, and up go
   let got = await pressed();
   expect(json(got) === json(['optFloor 0']), 'down from the lowest floor: ' + json(got));
   expect((await marked()) === 'auto', 'the setting to put back was not kept: ' + json(await marked()));
+  // a building pressed open is closed too (optPressOpen bounced off and back on, without writing pressOpen:false)
+  let poSeq = await page.sat.evaluate(() => window.__pressOpen.splice(0));
+  expect(json(poSeq) === json([false, true]), 'down from the lowest floor did not clear a clicked building: ' + json(poSeq));
+  expect((await pressOpenSaved()) !== false, 'clearing a clicked building saved pressOpen:false');
   // Satellite then shows the map from above, with no floor badge: down again does nothing
   await page.sat.evaluate(() => { document.getElementById('floorBadge').hidden = true; });
   await post(page, 'floor', 'down');
@@ -559,12 +567,15 @@ check('flyout: floor down from the lowest floor is the map from above, and up go
   got = await pressed();
   expect(json(got) === json(['optFloor 0', 'optFloor auto', 'floorText']), 'put away from above: ' + json(got));
   expect((await marked()) === null && (await saved()) === 'auto', 'put away from above, Satellite saved ' + json(await saved()));
-  // the player's own setting "From above" (a building pressed open shows a floor): nothing further down
-  await page.sat.evaluate(() => { document.getElementById('optFloor').value = '0'; });
+  // the player's own setting "From above" (a building pressed open shows a floor): closes the clicked building back
+  // to From above without touching optFloor or marking floorAbove
+  await page.sat.evaluate(() => { document.getElementById('optFloor').value = '0'; window.__pressOpen.length = 0; });
   await post(page, 'state', 'live');
   await post(page, 'floor', 'down');
   got = await pressed();
-  expect(got.length === 0, 'down from the lowest floor with the setting on From above: ' + json(got));
+  poSeq = await page.sat.evaluate(() => window.__pressOpen.splice(0));
+  expect(got.length === 0 && (await marked()) === null, 'down with From above touched optFloor: ' + json(got));
+  expect(json(poSeq) === json([false, true]), 'down with From above did not close the clicked building: ' + json(poSeq));
   // the page gone while above (the game shut with the flyout up): the setting is put back as it loads again
   await page.evaluate(() => localStorage.setItem('satelliteOverlay.floorAbove', '2'));
   await reloadWith(page, { floor: 0 });

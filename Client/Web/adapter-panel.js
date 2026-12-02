@@ -60,6 +60,24 @@
     pick.dispatchEvent(new Event('change'));
     return true;
   }
+  // A building clicked open (Satellite's `opened`) overrides optFloor='0', so setting Floor to "From above" alone
+  // leaves it open. Toggling optPressOpen off and back on clears `opened` synchronously; suppressing setItem('livemap')
+  // during the bounce keeps it out of localStorage so the minimap never sees a settings change and reloads.
+  function closeOpened() {
+    const box = document.getElementById('optPressOpen');
+    if (!box || !box.checked) return false;
+    const proto = Storage.prototype, setItem = proto.setItem;
+    proto.setItem = function (k, v) { if (this !== window.localStorage || k !== 'livemap') return setItem.call(this, k, v); };
+    try {
+      box.checked = false;
+      box.dispatchEvent(new Event('change'));
+      box.checked = true;
+      box.dispatchEvent(new Event('change'));
+    } finally {
+      proto.setItem = setItem;
+    }
+    return true;
+  }
   function leaveAbove() {
     if (above === null) return;
     // (not put back: it's left to the next page load)
@@ -80,11 +98,14 @@
     clearTimeout(lowestWait);
     if (!badge.hidden) {
       const pick = document.getElementById('optFloor');
-      if (direction === 'down' && arrow.disabled && above === null && pick && pick.value !== '0') {
-        const was = pick.value;
-        if (!floorSetting('0')) return;
-        above = was;
-        try { localStorage.setItem(ABOVE, was); } catch (e) { /* no storage */ }
+      if (direction === 'down' && arrow.disabled) {
+        closeOpened();
+        if (above === null && pick && pick.value !== '0') {
+          const was = pick.value;
+          if (!floorSetting('0')) return;
+          above = was;
+          try { localStorage.setItem(ABOVE, was); } catch (e) { /* no storage */ }
+        }
       } else {
         // (no floor that way: the arrow is disabled and takes no click)
         arrow.click();
@@ -423,7 +444,7 @@
 
   // The mod sends the state and the key again on hello: this page loads after flyout.html, where they first arrived.
   const hello = () => {
-    const missing = ['stage', 'panel', 'findClear', 'mapMenu', 'floorBadge', 'floorUp', 'floorDown', 'floorText', 'optFloor'].filter((id) => !document.getElementById(id));
+    const missing = ['stage', 'panel', 'findClear', 'mapMenu', 'floorBadge', 'floorUp', 'floorDown', 'floorText', 'optFloor', 'optPressOpen'].filter((id) => !document.getElementById(id));
     send(missing.length ? 'hello missing=' + missing.join(',') : 'hello');
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hello, { once: true });

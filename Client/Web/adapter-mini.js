@@ -43,7 +43,7 @@
   let reloading = 0;
   window.addEventListener('storage', (e) => {
     if (e.storageArea !== store || (e.key !== null && e.key !== KEY)) return;
-    if (e.key !== null && signature(e.newValue) === loaded) return;
+    if (e.key !== null && signature(e.newValue) === loaded) { clearTimeout(reloading); return; }
     clearTimeout(reloading);
     reloading = setTimeout(() => location.reload(), 1000);
   });
