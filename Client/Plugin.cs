@@ -18,7 +18,7 @@ namespace SatelliteOverlay.Client;
 /// </summary>
 [BepInPlugin(ModInfo.Guid, ModInfo.Name, ModInfo.Version)]
 [BepInDependency("com.SPT.core", "4.1.0")]
-[BepInDependency("com.anvil.weboverlay", "1.12.0")]
+[BepInDependency("com.anvil.weboverlay", "1.13.0")]
 [BepInDependency("com.fums.satellite")]
 public class Plugin : BaseUnityPlugin
 {

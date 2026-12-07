@@ -16,24 +16,20 @@ namespace SatelliteOverlay.Client.Overlays;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The flyout is an interactive WebOverlay HUD over the whole game picture. A HUD takes the mouse and never the
-/// keyboard, so using the flyout never changes which window has the keyboard. (0.2 and 0.3 used a WebOverlay panel,
-/// which takes the keyboard each time it is used; each handover cost the game a frame of about 100 ms, both ways:
-/// ModProfiler, 2026-11-29.) Its page is the mod's flyout.html, with Satellite in an iframe of the flyout's size in the
-/// middle; the window is cut down to that box while shown, and to nothing between uses (parked), when Satellite draws as
-/// often as "Redraws while hidden" says, so it opens on where the player is now.
+/// The flyout is an interactive WebOverlay HUD over the whole game picture. From WebOverlay 1.13.0 on, an interactive
+/// HUD takes the mouse, shows the page's own image cursors, and never takes the keyboard from the game (before 1.13.0
+/// this mod carried its own window subclass, CBT focus hook and cursor reader to enforce that). (0.2 and 0.3 used a
+/// WebOverlay panel, which takes the keyboard each time it is used; each handover cost the game a frame of about
+/// 100 ms, both ways: ModProfiler, 2026-11-29.) Its page is the mod's flyout.html, with Satellite in an iframe of the
+/// flyout's size in the middle; the window is cut down to that box while shown, and to nothing between uses (parked),
+/// when Satellite draws as often as "Redraws while hidden" says, so it opens on where the player is now.
 /// </para>
 /// <para>
-/// A peek lets the mouse through (<see cref="ClickThrough"/>), so the player can turn and shoot. Tapped, the flyout
-/// takes the mouse, the game frees its cursor (<see cref="CursorRequest"/>) and hears none of its own controls
-/// (<see cref="GameInputBlocker"/>), and the keys pressed go to the page instead: Satellite's shortcuts, Esc, and typing
-/// for its search (adapter-panel.js). The flyout key closes it, unless the page says a text field has the focus; Tab
-/// always does, and the game doesn't hear that Tab.
-/// </para>
-/// <para>
-/// The browser asks for the keyboard on every click in the page, and would get it from the game (WebOverlay's thread
-/// shares the game's keyboard focus); <see cref="FocusShield"/> refuses that, and gives the keyboard back should it get
-/// there anyway.
+/// A peek lets the mouse through (<see cref="IWebOverlay.SetClickThrough"/>), so the player can turn and shoot. Tapped,
+/// the flyout takes the mouse, the game frees its cursor (<see cref="CursorRequest"/>) and hears none of its own
+/// controls (<see cref="GameInputBlocker"/>), and the keys pressed go to the page instead: Satellite's shortcuts, Esc,
+/// and typing for its search (adapter-panel.js). The flyout key closes it, unless the page says a text field has the
+/// focus; Tab always does, and the game doesn't hear that Tab.
 /// </para>
 /// </remarks>
 internal sealed class Flyout : IDisposable
@@ -45,7 +41,6 @@ internal sealed class Flyout : IDisposable
         Interactive,
     }
 
-    // Also how ClickThrough finds the window (WebOverlay names it after its overlay), so it must be this mod's own.
     private const string Title = "SatelliteOverlay flyout";
 
     // A zero-sized rectangle: WebOverlay turns it into an empty window region, which clips the picture and the mouse.
@@ -54,7 +49,6 @@ internal sealed class Flyout : IDisposable
     private readonly SatelliteProxy proxy;
     private readonly Settings settings;
     private readonly ConcurrentQueue<Action> inbox = new();
-    private readonly ClickThrough clickThrough = new(Title);
     private readonly StringBuilder relayed = new();
     private IWebOverlay hud;
     private Mode mode;
@@ -70,12 +64,6 @@ internal sealed class Flyout : IDisposable
     // Shown (by WebOverlay) for this raid, and whether its shape is the box; null until a shape was set.
     private bool shownForRaid;
     private bool? live;
-    // Since when the window's style has been waited for (from Show, or from a peek or a use asking for another); -1
-    // while it is in place.
-    private float unsettledSince = -1f;
-    private float clickThroughAskedAt;
-    private bool clickThroughWarned;
-    private IntPtr guardedWindow;
 
     // The flyout's box in the HUD's pixels, and the game picture it was laid out for.
     private OverlayRegion[] box = Nothing;
@@ -121,6 +109,7 @@ internal sealed class Flyout : IDisposable
             {
                 Transparent = true,
                 Interactive = true,
+                StartHidden = true,
                 Frame = false,
                 RememberBounds = false,
                 CloseKeys = new int[0],
@@ -163,8 +152,10 @@ internal sealed class Flyout : IDisposable
         PostConfig();
         PostState();
         Layout();
+        // Applied by WebOverlay 1.13.0 before the window is first shown: parked shape and click-through from birth.
+        created.SetShape(Nothing);
+        created.SetClickThrough(true);
         created.Navigate(proxy.AssetUrl("flyout.html"));
-        created.Hide();
         Plugin.Log.LogInfo($"flyout created, loading {proxy.AssetUrl("flyout.html")}");
         KeyCode flyoutKey = settings.FlyoutKey.Value.MainKey;
         Plugin.Log.LogInfo(
@@ -282,22 +273,10 @@ internal sealed class Flyout : IDisposable
         if (mode != Mode.Hidden && !visible)
             Close("the raid is no longer on screen");
         if (!shownForRaid && visible)
-            ShowForRaid(now);
+            ShowForRaid();
         PictureSize(out int pictureWidth, out int pictureHeight);
         if (pictureWidth != laidOutWidth || pictureHeight != laidOutHeight)
             Layout();
-        if (shownForRaid)
-        {
-            KeepClickThrough(now);
-            IntPtr window = clickThrough.Window;
-            if (window != IntPtr.Zero && window != guardedWindow)
-            {
-                guardedWindow = window;
-                FocusShield.Guard(window, hud);
-            }
-
-            FocusShield.Watch();
-        }
 
         switch (mode)
         {
@@ -376,48 +355,14 @@ internal sealed class Flyout : IDisposable
         && !Input.GetKey(KeyCode.LeftControl)
         && !Input.GetKey(KeyCode.RightControl);
 
-    /// <summary>Shown once per raid, parked: WebOverlay never gives a HUD the keyboard, so this costs the game nothing.</summary>
-    private void ShowForRaid(float now)
+    /// <summary>Shown once per raid, parked: from WebOverlay 1.13.0 on a HUD never takes the keyboard, so this costs the game nothing.</summary>
+    private void ShowForRaid()
     {
         shownForRaid = true;
-        unsettledSince = now;
-        clickThroughWarned = false;
         SetLive(false);
+        hud.SetClickThrough(true);
         hud.Show();
-        clickThrough.Want(true);
-        clickThroughAskedAt = now;
         Plugin.Log.LogInfo("flyout shown for the raid, parked");
-    }
-
-    /// <summary>
-    /// Asks again until the window's style is in place: the window appears a moment after Show, and a peek that takes
-    /// the mouse would stop the player turning.
-    /// </summary>
-    private void KeepClickThrough(float now)
-    {
-        if (clickThrough.Settled)
-        {
-            unsettledSince = -1f;
-            return;
-        }
-
-        // Counted from the request, not from the raid's start: a close from the page asks for the mouse to pass
-        // through again in the same frame this runs, before the worker is done, and that is no reason to warn.
-        if (unsettledSince < 0f)
-            unsettledSince = now;
-        if (now - clickThroughAskedAt >= 0.25f)
-        {
-            clickThroughAskedAt = now;
-            clickThrough.Want(mode != Mode.Interactive);
-        }
-
-        if (!clickThroughWarned && now - unsettledSince > 5f)
-        {
-            clickThroughWarned = true;
-            Plugin.Log.LogWarning(
-                "flyout: its window was not found to let the mouse through; a peek may stop the mouse turning the player."
-            );
-        }
     }
 
     private void Peek()
@@ -445,9 +390,8 @@ internal sealed class Flyout : IDisposable
         pageTyping = false;
         pagePresses = 0;
         interactedAt = Time.unscaledTime;
-        FocusShield.TakeReport();
         SetLive(true);
-        clickThrough.Want(false);
+        hud.SetClickThrough(false);
         CursorRequest.Want(true);
         GameInputBlocker.Blocked = true;
         Plugin.Log.LogInfo("flyout in use (tap)");
@@ -466,23 +410,19 @@ internal sealed class Flyout : IDisposable
             // The press that closed it is not the start of the next peek.
             waitRelease = true;
             CursorRequest.Want(false);
-            clickThrough.Want(true);
+            hud.SetClickThrough(true);
         }
 
         pageTyping = false;
         SetLive(false);
-        FocusShield.Watch();
         string floors = floorPresses > 0 ? $"; floor key presses: {floorPresses}" : "";
         floorPresses = 0;
         if (was == Mode.Interactive)
         {
-            string shield = FocusShield.TakeReport();
             Plugin.Log.LogInfo(
                 FormattableString.Invariant(
                     $"flyout closed from {was} ({why}) after {Time.unscaledTime - interactedAt:0.0} s; the page saw {pagePresses} mouse presses"
-                )
-                    + (shield == null ? "" : "; " + shield)
-                    + floors
+                ) + floors
             );
         }
         else
@@ -616,9 +556,6 @@ internal sealed class Flyout : IDisposable
         GameInputBlocker.Blocked = false;
         // (Update stops here once the HUD is gone: the game must have its keys back for good)
         GameKeyMute.FlyoutUp = false;
-        clickThrough.Forget();
-        FocusShield.Forget();
-        guardedWindow = IntPtr.Zero;
         if (ReferenceEquals(hud, failed))
             hud = null;
         failed.Dispose();
@@ -634,7 +571,6 @@ internal sealed class Flyout : IDisposable
     {
         GameInputBlocker.Blocked = false;
         GameKeyMute.FlyoutUp = false;
-        FocusShield.Remove();
         hud?.Dispose();
         hud = null;
     }

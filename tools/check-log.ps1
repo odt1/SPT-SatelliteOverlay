@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Reads the game's BepInEx log after a session and says whether SatelliteOverlay did what it should: the lines every
-    start and every raid must have, each use of the flyout with what the focus guard did, and every warning.
+    start and every raid must have, each use of the flyout, and every warning.
 
 .DESCRIPTION
     The log is <SPT>\BepInEx\LogOutput.log of the SPT the mod builds against (SptPath, see Directory.Build.props), or
@@ -80,9 +80,9 @@ foreach ($line in $ours) {
     elseif ($raids.Count) { $raids[$raids.Count - 1].Lines.Add($line.Text) }
 }
 Write-Host "`nRaids: $($raids.Count)"
-if ($raids.Count) {
-    $guard = Line "flyout: clicks in it don't take the keyboard"
-    Mark ([bool]$guard) $(if ($guard) { $guard } else { 'flyout: focus guard on' }) 'the focus guard was never put on the flyout: clicks may take the keyboard from the game'
+$woGuardWarn = @($lines | Where-Object { $_.Source -like '*WebOverlay*' -and $_.Text -like '*keyboard guard*' -and $_.Level -in 'Warning', 'Error', 'Fatal' })
+if ($woGuardWarn) {
+    $problems.Add("WebOverlay's keyboard guard warned: $($woGuardWarn[0].Text)")
 }
 $number = 0
 foreach ($raid in $raids) {
@@ -101,12 +101,8 @@ foreach ($raid in $raids) {
     foreach ($text in $uses) {
         $use++
         $presses = if ($text -match 'the page saw (\d+) mouse presses') { [int]$Matches[1] } else { 0 }
-        $taken = if ($text -match '(\d+) clicks taken without activating') { [int]$Matches[1] } else { 0 }
-        $refused = if ($text -match '(\d+) focus and (\d+) activation requests refused') { "refused: focus $($Matches[1]), activation $($Matches[2])" } else { 'nothing refused' }
-        $letThrough = if ($text -match '(\d+) activations by a click let through') { [int]$Matches[1] } else { 0 }
         $seconds = if ($text -match 'after ([\d.]+) s') { $Matches[1] } else { '?' }
-        Write-Host ("     use {0}: {1} s, presses {2}, clicks taken without activating {3}, {4}{5}" -f $use, $seconds, $presses, $taken, $refused, $(if ($letThrough) { ", activations by a click let through $letThrough" } else { '' }))
-        if ($presses -gt 0 -and $taken -eq 0) { $problems.Add("raid $number, use ${use}: the page saw $presses presses, but no click was taken without activating: the focus guard failed") }
+        Write-Host ("     use {0}: {1} s, presses {2}" -f $use, $seconds, $presses)
     }
     $floors = ($raid.Lines | Where-Object { $_ -like 'flyout closed from *' } | ForEach-Object { if ($_ -match 'floor key presses: (\d+)') { [int]$Matches[1] } } | Measure-Object -Sum).Sum
     if ($floors) { Write-Host "     floor keys pressed $floors times" }

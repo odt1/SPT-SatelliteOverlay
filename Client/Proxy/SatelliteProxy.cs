@@ -15,12 +15,15 @@ namespace SatelliteOverlay.Client.Proxy;
 /// A plain-http doorway on the loopback to Satellite's page on the SPT server.
 /// </summary>
 /// <remarks>
-/// WebView2 refuses the SPT server's self-signed certificate and WebOverlay has no way to accept it, so the overlays
-/// load Satellite from here instead. Everything under /satellite/ is forwarded to the server the game talks to
-/// (RequestHandler.Host), whose certificate is accepted for that one address only. The index page asked for with
-/// <c>?ov=mini</c> or <c>?ov=panel</c> gets this mod's adapter injected before Satellite's own scripts; /ov/ serves the
-/// mod's own files. The design is TSD Technologies' SatelliteBridge (MIT), extended to every method, live SSE, cache
-/// headers and a fixed port, so the overlays' origin and their localStorage stay the same across sessions.
+/// Both overlays load Satellite through here so the flyout's host page (flyout.html) and its Satellite iframe stay
+/// same-origin (so the iframe can reach window.top.overlay) and the minimap shares the flyout's origin and
+/// localStorage['livemap'] settings. WebOverlay 1.13.0's AcceptCertificates and UserScripts could cover a top-level
+/// minimap alone, but not the flyout's iframe, and splitting their origins would break shared settings. Everything
+/// under /satellite/ is forwarded to the server the game talks to (RequestHandler.Host), whose self-signed certificate
+/// is accepted for that one address only. The index page asked for with <c>?ov=mini</c> or <c>?ov=panel</c> gets this
+/// mod's adapter injected before Satellite's own scripts; /ov/ serves the mod's own files. The design is TSD
+/// Technologies' SatelliteBridge (MIT), extended to every method, live SSE, cache headers and a fixed port, so the
+/// overlays' origin and their localStorage stay the same across sessions.
 /// No Unity or BepInEx types here: the file also compiles into a desktop test host.
 /// </remarks>
 internal sealed class SatelliteProxy : IDisposable

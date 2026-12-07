@@ -79,6 +79,7 @@ internal sealed class Minimap : IDisposable
             {
                 Transparent = true,
                 Interactive = false,
+                StartHidden = true,
                 Frame = false,
                 RememberBounds = false,
                 CloseKeys = new int[0],
@@ -124,11 +125,11 @@ internal sealed class Minimap : IDisposable
         PostFps();
         PostDrawing();
         SetLive(false);
-        // Nothing of the window shows until the page's adapter cuts it to the box: a page without the adapter (the
-        // proxy's "Satellite is not reachable") would otherwise cover the whole game picture.
+        // Nothing of the window shows until the page's adapter cuts it to the box (WebOverlay 1.13.0 keeps this shape
+        // before the window is first shown): a page without the adapter (the proxy's "Satellite is not reachable")
+        // would otherwise cover the whole game picture.
         created.SetShape(Nothing);
         created.Navigate(proxy.PageUrl("mini"));
-        created.Hide();
         Plugin.Log.LogInfo($"minimap created, loading {proxy.PageUrl("mini")}");
     }
 
