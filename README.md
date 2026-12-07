@@ -5,7 +5,7 @@
 
 No second monitor. No in-raid GPS item to haul around. Just the map.
 
-> **Version 1.0.0** · Built for **SPT 4.1.6** and **Satellite 1.1.1** · Client Mod
+> **Version 1.1.0** · Built for **SPT 4.1.6** and **Satellite 1.1.1** · Client Mod
 
 ![SatelliteOverlay](media/banner.png)
 
