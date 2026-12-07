@@ -114,19 +114,17 @@ public class Plugin : BaseUnityPlugin
         : "{\"mode\":\"" + mode + "\"}";
 
     /// <summary>A file of Web/, embedded in this assembly; null when there is none by that name.</summary>
-    private byte[] Asset(string name) =>
-        assets.GetOrAdd(
-            name,
-            key =>
-            {
-                using Stream stream = typeof(Plugin).Assembly.GetManifestResourceStream(
-                    "Web/" + key
-                );
-                if (stream == null)
-                    return null;
-                using var copy = new MemoryStream();
-                stream.CopyTo(copy);
-                return copy.ToArray();
-            }
-        );
+    private byte[] Asset(string name)
+    {
+        if (assets.TryGetValue(name, out byte[] cached))
+            return cached;
+        using Stream stream = typeof(Plugin).Assembly.GetManifestResourceStream("Web/" + name);
+        if (stream == null)
+            return null;
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        byte[] bytes = copy.ToArray();
+        assets.TryAdd(name, bytes);
+        return bytes;
+    }
 }

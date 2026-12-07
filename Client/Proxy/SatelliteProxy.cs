@@ -313,9 +313,9 @@ internal sealed class SatelliteProxy : IDisposable
             return;
         }
 
-        var target = new Uri(backend, request.RawUrl);
         if (
-            target.Authority != backend.Authority
+            !Uri.TryCreate(backend, request.RawUrl, out Uri target)
+            || target.Authority != backend.Authority
             || !(target.AbsolutePath + "/").StartsWith(Root, StringComparison.Ordinal)
         )
         {
@@ -361,18 +361,21 @@ internal sealed class SatelliteProxy : IDisposable
                 upstream.Accept = request.Headers["Accept"];
             if (!string.IsNullOrEmpty(request.Headers["Accept-Language"]))
                 upstream.Headers["Accept-Language"] = request.Headers["Accept-Language"];
-            if (!string.IsNullOrEmpty(request.Headers["If-None-Match"]))
-                upstream.Headers["If-None-Match"] = request.Headers["If-None-Match"];
-            if (
-                DateTime.TryParseExact(
-                    request.Headers["If-Modified-Since"],
-                    "r",
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
-                    out DateTime since
+            if (mode == null)
+            {
+                if (!string.IsNullOrEmpty(request.Headers["If-None-Match"]))
+                    upstream.Headers["If-None-Match"] = request.Headers["If-None-Match"];
+                if (
+                    DateTime.TryParseExact(
+                        request.Headers["If-Modified-Since"],
+                        "r",
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                        out DateTime since
+                    )
                 )
-            )
-                upstream.IfModifiedSince = since;
+                    upstream.IfModifiedSince = since;
+            }
 
             using (stop.Token.Register(upstream.Abort))
             {
@@ -448,14 +451,25 @@ internal sealed class SatelliteProxy : IDisposable
     )
     {
         int status = (int)answer.StatusCode;
+        bool html =
+            answer.ContentType != null
+            && answer.ContentType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase);
+        bool injected =
+            mode != null
+            && html
+            && status == 200
+            && request.HttpMethod != "HEAD";
         response.StatusCode = status;
         if (!string.IsNullOrEmpty(answer.ContentType))
             response.ContentType = answer.ContentType;
-        foreach (string header in PassedHeaders)
+        if (!injected)
         {
-            string value = answer.Headers[header];
-            if (!string.IsNullOrEmpty(value))
-                response.Headers[header] = value;
+            foreach (string header in PassedHeaders)
+            {
+                string value = answer.Headers[header];
+                if (!string.IsNullOrEmpty(value))
+                    response.Headers[header] = value;
+            }
         }
 
         string location = answer.Headers["Location"];
@@ -480,10 +494,7 @@ internal sealed class SatelliteProxy : IDisposable
         }
 
         using Stream input = answer.GetResponseStream();
-        bool html =
-            answer.ContentType != null
-            && answer.ContentType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase);
-        if (mode != null && html && status == 200)
+        if (injected)
         {
             string page;
             using (var reader = new StreamReader(input, Encoding.UTF8))
@@ -520,7 +531,13 @@ internal sealed class SatelliteProxy : IDisposable
     private static string AdapterMode(HttpListenerRequest request)
     {
         string mode = request.QueryString["ov"];
-        return mode == "mini" || mode == "panel" ? mode : null;
+        if (mode == "mini" || mode == "panel")
+            return mode;
+        // Satellite's own top-bar links ("Live map" ./, "Raid history" raids/) drop ?ov=panel; any HTML loaded in
+        // our flyout iframe still gets the panel adapter so keys, dialogs, file I/O and frame pacing stay intact.
+        return string.Equals(request.Headers["Sec-Fetch-Dest"], "iframe", StringComparison.OrdinalIgnoreCase)
+            ? "panel"
+            : null;
     }
 
     /// <summary>The adapter goes in ahead of Satellite's own scripts, which load at the end of the body.</summary>
