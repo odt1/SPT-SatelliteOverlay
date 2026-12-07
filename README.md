@@ -5,7 +5,7 @@
 
 No second monitor. No in-raid GPS item to haul around. Just the map.
 
-> **Version 1.0.0** · Built for **SPT 4.1.6** and **Satellite 1.1.0** · Client Mod
+> **Version 1.0.0** · Built for **SPT 4.1.6** and **Satellite 1.1.1** · Client Mod
 
 ![SatelliteOverlay](media/banner.png)
 
@@ -31,7 +31,7 @@ No second monitor. No in-raid GPS item to haul around. Just the map.
 **You will need:**
 * **SPT 4.1.x**
 * **[Satellite](https://github.com/mrfums/satellite) 1.1** (client + server) — *Satellite does the heavy lifting; this mod just displays it.*
-* **[Anvil-WebOverlay](https://github.com/maschine34675/WebOverlay) 1.12.0+**
+* **[Anvil-WebOverlay](https://github.com/maschine34675/WebOverlay) 1.13.0+**
 * **Borderless or Windowed mode** — *Exclusive fullscreen will minimize the game when an overlay appears, so WebOverlay blocks it.*
 
 **Install:**

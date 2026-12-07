@@ -22,7 +22,7 @@ internal static class Coexistence
     };
 
     // The Satellite whose page the adapters (Web/adapter-*.js) were written against.
-    private static readonly Version WrittenFor = new(1, 1, 0);
+    private static readonly Version WrittenFor = new(1, 1, 1);
 
     /// <summary>Call from Start, when every plugin has been loaded.</summary>
     internal static void Check(Settings settings)
