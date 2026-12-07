@@ -125,6 +125,12 @@ internal sealed class Flyout : IDisposable
 
         hud = created;
         created.Failed += () => inbox.Enqueue(() => OnFailed(created));
+        created.ChannelsFailed += () =>
+            inbox.Enqueue(() =>
+                Plugin.Log.LogWarning(
+                    "flyout: WebOverlay's channel shim could not be installed; key relay and page messages will not work."
+                )
+            );
         created.ChannelMessage += (channel, payload) =>
         {
             if (channel == "flyout")
@@ -183,17 +189,20 @@ internal sealed class Flyout : IDisposable
     }
 
     /// <summary>
-    /// The mouse buttons among the floor keys, as the page numbers them: the page keeps them from Satellite, which takes
-    /// any button for a press on the map, and from the browser (back, forward).
+    /// The mouse buttons bound to the flyout or floor keys, as the page numbers them: the page keeps them from
+    /// Satellite (which takes any button for a press on the map) and from the browser (back, forward), even if the
+    /// overlay thread sees the button before an async click-through switch lands.
     /// </summary>
     private string FloorButtonsJson()
     {
+        int fly = Keys.PageButton(settings.FlyoutKey.Value.MainKey);
         int up = Keys.PageButton(settings.FloorUpKey.Value.MainKey);
         int down = Keys.PageButton(settings.FloorDownKey.Value.MainKey);
         var buttons = new StringBuilder("[");
-        foreach (int button in new[] { up, down })
+        var seen = new System.Collections.Generic.HashSet<int>();
+        foreach (int button in new[] { fly, up, down })
         {
-            if (button < 0)
+            if (button < 0 || !seen.Add(button))
                 continue;
             if (buttons.Length > 1)
                 buttons.Append(',');
@@ -569,6 +578,9 @@ internal sealed class Flyout : IDisposable
 
     public void Dispose()
     {
+        if (mode == Mode.Interactive)
+            CursorRequest.Want(false);
+        mode = Mode.Hidden;
         GameInputBlocker.Blocked = false;
         GameKeyMute.FlyoutUp = false;
         hud?.Dispose();

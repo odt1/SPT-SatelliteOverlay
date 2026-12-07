@@ -346,11 +346,13 @@
       send('close');
       return;
     }
-    // Esc is Satellite's while it has something to close (a loot or container card, its menu, a search, the map
-    // picker); after that it closes the flyout. A building pressed open is kept in Satellite's script, out of sight,
-    // so Esc closes the flyout over one.
+    // Esc is Satellite's while it has something to close (a loot or container card, a Raid history replay map, its
+    // menu, a search, the map picker); after that it closes the flyout. A building pressed open is kept in Satellite's
+    // script, out of sight, so Esc closes the flyout over one.
     if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey
-      && hidden('panel') && hidden('findClear') && hidden('mapMenu') && !document.querySelector('.spawnCard')) {
+      && hidden('panel') && hidden('findClear') && hidden('mapMenu')
+      && !document.querySelector('.spawnCard')
+      && !(document.body && document.body.classList.contains('hpMap'))) {
       e.preventDefault();
       e.stopImmediatePropagation();
       send('close');
@@ -374,6 +376,7 @@
     if ((m = /^Digit(\d)$/.exec(code))) return shift ? SHIFTED_DIGITS[+m[1]] : m[1];
     if ((m = /^Numpad(\d)$/.exec(code))) return m[1];
     if (SIGNS[code]) return SIGNS[code][shift ? 1 : 0];
+    if (code === 'NumpadEnter') return 'Enter';
     // Enter, Escape, Tab, Backspace, Delete, Insert, Home, End, PageUp, PageDown, the arrows, F1-F15: the same name
     return code;
   }

@@ -85,6 +85,7 @@
   }
   function setSyncTiles(on) {
     syncTiles = !!on;
+    if (!decoding || !decoding.set) return;
     for (const img of document.images) {
       if (asked.get(img) === 'async') decoding.set.call(img, syncTiles ? 'sync' : 'async');
     }
@@ -104,6 +105,7 @@
   };
   window.addEventListener('pagehide', () => {
     if (ov && ov.off) for (const [channel, fn] of ours.splice(0)) ov.off(channel, fn);
+    if (ov && ov.onRequest) ov.onRequest('stats', null);
   });
 
   // the mod's own object; window.overlay is the library's

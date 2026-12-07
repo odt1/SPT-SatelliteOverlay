@@ -54,6 +54,7 @@ internal static class Keys
         Add(KeyCode.KeypadMultiply, 0x6A, "NumpadMultiply");
         Add(KeyCode.KeypadMinus, 0x6D, "NumpadSubtract");
         Add(KeyCode.KeypadPlus, 0x6B, "NumpadAdd");
+        Add(KeyCode.KeypadEnter, 0x0D, "NumpadEnter");
         Add(KeyCode.Space, 0x20, "Space");
         Add(KeyCode.Tab, 0x09, "Tab");
         Add(KeyCode.Return, 0x0D, "Enter");

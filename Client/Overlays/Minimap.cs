@@ -94,6 +94,12 @@ internal sealed class Minimap : IDisposable
 
         hud = created;
         created.Failed += () => inbox.Enqueue(() => OnFailed(created));
+        created.ChannelsFailed += () =>
+            inbox.Enqueue(() =>
+                Plugin.Log.LogWarning(
+                    "minimap: WebOverlay's channel shim could not be installed; settings and visibility updates will not reach the page."
+                )
+            );
         created.ChannelMessage += (channel, payload) =>
         {
             if (channel == "minimap")
@@ -222,7 +228,7 @@ internal sealed class Minimap : IDisposable
             if (testHidden)
             {
                 testHidden = false;
-                if (shownForRaid)
+                if (shownForRaid && RaidState.InRaid)
                     hud.Show();
             }
 

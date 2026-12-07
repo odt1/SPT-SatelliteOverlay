@@ -8,8 +8,6 @@
   const kit = window.SatelliteOverlayKit;
   const ov = window.overlay;
   const send = (what) => { if (ov && ov.send) ov.send('minimap', what); };
-  // screen pixels per CSS pixel: the mod sends sizes in screen pixels
-  const ratio = window.devicePixelRatio || 1;
 
   // ---- settings: the flyout's, read only, with the minimap's own on top -------------------------------------------
   // Both overlays load Satellite from the same address, so they share its saved settings ("livemap"). The minimap
@@ -52,8 +50,11 @@
   let box = Object.assign({ corner: 'TopRight', size: 275, x: 10, y: 10, circle: false, border: 2, borderColor: '', opacity: 1 }, cfg.box || {});
   const style = document.createElement('style');
   document.head.appendChild(style);
-  const px = (v) => Math.round(v / ratio) + 'px';
+  let shapeTimer = 0;
   function layout() {
+    // read dynamically so moving a windowed game across monitors with different DPI scales the box accurately
+    const ratio = window.devicePixelRatio || 1;
+    const px = (v) => Math.round(v / ratio) + 'px';
     const h = String(box.corner).endsWith('Left') ? 'left' : 'right';
     const v = String(box.corner).startsWith('Bottom') ? 'bottom' : 'top';
     // #RRGGBBAA from the mod; anything else is Satellite's own line colour
@@ -69,9 +70,23 @@
     // Satellite measures its stage on resize (vw, vh): the map, its zoom and the edge marks fit the box
     window.dispatchEvent(new Event('resize'));
     // The glass window is cut down to the box: nothing outside it is composed over the game
-    setTimeout(() => { const stage = document.getElementById('stage'); if (stage && ov && ov.setShape) ov.setShape([stage]); }, 50);
+    clearTimeout(shapeTimer);
+    shapeTimer = setTimeout(() => {
+      shapeTimer = 0;
+      const stage = document.getElementById('stage');
+      if (stage && ov && ov.setShape) ov.setShape([stage]);
+    }, 50);
   }
   layout();
+  // WebOverlay does not rescale SetShape when the game changes resolution or window size: re-apply when the viewport
+  // or DPI changes (guarded by dimensions so layout()'s own synthetic resize event never recurses).
+  let lastW = window.innerWidth, lastH = window.innerHeight, lastDpr = window.devicePixelRatio || 1;
+  window.addEventListener('resize', () => {
+    const w = window.innerWidth, h = window.innerHeight, dpr = window.devicePixelRatio || 1;
+    if (w === lastW && h === lastH && dpr === lastDpr) return;
+    lastW = w; lastH = h; lastDpr = dpr;
+    layout();
+  });
 
   // ---- zoom: Satellite's own auto zoom, at the spans the mod sends --------------------------------------------------
   function spans(s) {

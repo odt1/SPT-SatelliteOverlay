@@ -5,15 +5,20 @@
 .DESCRIPTION
     The zip holds BepInEx/plugins/<Author>-<Name>/ with the dll, README, LICENSE and THIRD-PARTY notices.
     Pass -SptPath when SPT isn't in C:\Games\SPT (or set SPT_PATH, or Spt.User.props; see the README).
+    Pass -WebOverlayDir to reference Anvil-WebOverlay.dll from another folder.
 #>
 [CmdletBinding()]
-param([string] $SptPath)
+param(
+    [string] $SptPath,
+    [string] $WebOverlayDir
+)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $project = Join-Path $root 'Client\SatelliteOverlay.Client.csproj'
 $extra = @()
 if ($SptPath) { $extra += "-p:SptPath=$SptPath" }
+if ($WebOverlayDir) { $extra += "-p:WebOverlayDir=$WebOverlayDir" }
 
 $stage = Join-Path $root 'bin\package'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
