@@ -166,10 +166,12 @@ internal static class Program
             }
 
             string file = null;
+            bool isIndex = false;
             if (path.StartsWith("/satellite/", StringComparison.Ordinal))
             {
                 string relative = path.Substring("/satellite/".Length);
-                file = Path.GetFullPath(Path.Combine(root, relative.Length == 0 ? "index.html" : relative));
+                isIndex = relative.Length == 0 || relative.StartsWith("raids/", StringComparison.OrdinalIgnoreCase);
+                file = Path.GetFullPath(Path.Combine(root, isIndex ? "index.html" : relative));
                 if (!file.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(file))
                     file = null;
             }
@@ -179,6 +181,18 @@ internal static class Program
                 response.StatusCode = 404;
                 response.Close();
                 return;
+            }
+
+            if (isIndex)
+            {
+                const string etag = "\"test-index\"";
+                response.Headers["ETag"] = etag;
+                if (context.Request.Headers["If-None-Match"] == etag)
+                {
+                    response.StatusCode = 304;
+                    response.Close();
+                    return;
+                }
             }
 
             byte[] body = File.ReadAllBytes(file);

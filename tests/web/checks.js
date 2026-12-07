@@ -177,6 +177,15 @@ check('proxy: puts the adapters in the page', async () => {
   expect(panel.body.includes('adapter-panel.js?v=test') && !panel.body.includes('adapter-mini.js'), "the flyout's page has the wrong adapter");
   const plain = await request(origin, '/satellite/');
   expect(plain.status === 200 && !plain.body.includes('window.SatelliteOverlay'), 'the page without ?ov= got the adapters');
+  // Satellite's Live map (./) and Raid history (raids/) links drop ?ov=panel; iframe loads still get the panel adapter
+  const iframeLive = await request(origin, '/satellite/', { headers: { 'Sec-Fetch-Dest': 'iframe' } });
+  expect(iframeLive.status === 200 && iframeLive.body.includes('adapter-panel.js?v=test'), 'iframe /satellite/ missed the panel adapter');
+  const iframeRaids = await request(origin, '/satellite/raids/', { headers: { 'Sec-Fetch-Dest': 'iframe' } });
+  expect(iframeRaids.status === 200 && iframeRaids.body.includes('adapter-panel.js?v=test'), 'iframe /satellite/raids/ missed the panel adapter');
+  // Injected pages never pass conditional cache headers upstream or relay ETag back
+  const revalidated = await request(origin, '/satellite/?ov=mini', { headers: { 'If-None-Match': '"test-index"' } });
+  expect(revalidated.status === 200 && revalidated.body.includes('adapter-mini.js?v=test') && !revalidated.headers.etag,
+    'injected page honored conditional cache or leaked ETag: ' + revalidated.status + ' ' + revalidated.headers.etag);
   const asset = await request(origin, '/ov/adapter-common.js');
   expect(asset.status === 200 && /javascript/.test(asset.headers['content-type'] || ''), 'adapter-common.js: ' + asset.status + ' ' + asset.headers['content-type']);
   expect((await request(origin, '/ov/nothing.js')).status === 404, 'a file the mod lacks is not 404');
@@ -298,6 +307,27 @@ check('minimap: frame rate cap and redraws while hidden', async ({ context }) =>
   await post(page, 'state', 'live');
   const live = await rate(page, 2000);
   expect(live >= 15 && live <= 32, 'live with a cap of 30 it drew ' + live.toFixed(1) + '/s');
+  noPageErrors(page);
+});
+
+check('minimap: resizes and rescales shape on viewport and DPI changes', async ({ context }) => {
+  const page = await openMini(context);
+  await post(page, 'state', 'live');
+  await wait(150);
+  const shapeCount = () => page.evaluate(() => window.__test.shapes.length);
+  const before = await shapeCount();
+  await page.setViewport({ width: 1920, height: 1080, deviceScaleFactor: 1 });
+  await wait(200);
+  expect((await shapeCount()) > before, 'viewport resize did not re-apply setShape');
+  let b = await box(page);
+  expect(json(b.rect) === json([1920 - 10 - 275, 10, 275, 275]), 'after resize the box is at ' + json(b.rect));
+  const afterResize = await shapeCount();
+  await page.setViewport({ width: 1280, height: 720, deviceScaleFactor: 2 });
+  await wait(200);
+  expect((await shapeCount()) > afterResize, 'DPI change did not re-apply setShape');
+  b = await box(page);
+  // 275 screen px at DPR 2 = 138 CSS px, 10 screen px = 5 CSS px
+  expect(json(b.rect) === json([1280 - 5 - 138, 5, 138, 138]), 'after DPR 2 the box is at ' + json(b.rect));
   noPageErrors(page);
 });
 
@@ -458,6 +488,62 @@ check('flyout: Satellite reloading itself', async ({ context }) => {
   await wait(500);
   const counts = await page.evaluate(() => ['keys', 'state', 'config', 'drawing', 'floor'].map((c) => window.__test.count(c)));
   expect(json(counts) === json([1, 1, 1, 1, 1]), "the old page's handlers live on (keys, state, config, drawing, floor): " + json(counts));
+  noPageErrors(page);
+});
+
+check('flyout: navigating to Raid history and back keeps the adapter', async ({ context }) => {
+  const page = await openFlyout(context);
+  await clearSent(page);
+  // Real anchor click on Satellite's Raid history link (href="raids/", drops ?ov=panel)
+  await page.sat.evaluate(() => document.getElementById('histRaids').click());
+  await helloAgain(page);
+  await wait(400);
+  page.sat = satFrame(page);
+  expect(page.sat && page.sat.url().includes('/satellite/raids/'), 'did not navigate to Raid history: ' + (page.sat && page.sat.url()));
+  let counts = await page.evaluate(() => ['keys', 'state', 'config', 'drawing', 'floor'].map((c) => window.__test.count(c)));
+  expect(json(counts) === json([1, 1, 1, 1, 1]), 'handlers after Raid history nav: ' + json(counts));
+  // On Raid history's replay map (body.hpMap), first Esc belongs to Satellite before closing the flyout
+  await clearSent(page);
+  await page.sat.evaluate(() => {
+    document.body.classList.add('hpMap');
+    const close = (e) => {
+      if (e.key !== 'Escape') return;
+      document.body.classList.remove('hpMap');
+      window.removeEventListener('keydown', close);
+    };
+    window.addEventListener('keydown', close);
+  });
+  await keys(page, [['d', 'Escape']]);
+  await wait(150);
+  expect(!(await page.sat.evaluate(() => document.body.classList.contains('hpMap'))), 'Esc did not reach Satellite to close replay map');
+  expect(!(await sent(page)).includes('flyout:close'), 'Esc closed the flyout over the replay map');
+  await keys(page, [['d', 'Escape']]);
+  await wait(150);
+  expect((await sent(page)).includes('flyout:close'), 'Esc did not close the flyout once replay map was closed');
+  // Click Live map link (href="./", drops ?ov=panel): adapter stays attached back on Live map too
+  await clearSent(page);
+  await page.sat.evaluate(() => document.getElementById('modeLive').click());
+  await helloAgain(page);
+  await wait(400);
+  page.sat = satFrame(page);
+  expect(page.sat && /\/satellite\/$/.test(page.sat.url()), 'did not navigate back to Live map: ' + (page.sat && page.sat.url()));
+  counts = await page.evaluate(() => ['keys', 'state', 'config', 'drawing', 'floor'].map((c) => window.__test.count(c)));
+  expect(json(counts) === json([1, 1, 1, 1, 1]), 'handlers after Live map nav: ' + json(counts));
+  const stats = await page.evaluate(() => window.__test.requests.stats && window.__test.requests.stats());
+  expect(stats && JSON.parse(stats).visibility, 'stats responder missing after Live map nav: ' + stats);
+  noPageErrors(page);
+});
+
+check('flyout: NumpadEnter confirms a dialog', async ({ context }) => {
+  const page = await openFlyout(context);
+  await openTab(page, 'presets');
+  await page.sat.click('#presetSave');
+  await wait(150);
+  await keys(page, [], 'NumPreset');
+  await keys(page, [['d', 'NumpadEnter']]);
+  await wait(300);
+  expect(!(await question(page)), 'NumpadEnter left the question up');
+  expect(json(await myPresets(page)) === json(['NumPreset']), 'NumpadEnter did not save preset: ' + json(await myPresets(page)));
   noPageErrors(page);
 });
 
